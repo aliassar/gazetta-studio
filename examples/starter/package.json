@@ -6,7 +6,7 @@
     "dev": "tsx ../../packages/gazetta/src/cli/index.ts dev sites/main"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "gazetta": "*",
     "react": "^19.3.1",
