@@ -118,7 +118,7 @@
     "jose": "6.2.18",
     "jsdom": "^31.0.1",
     "marked": "^18.2.1",
-    "music-metadata": "^12.7.0",
+    "music-metadata": "^13.0.2",
     "nanoid": "^6.0.2",
     "openai": "^7.62.0",
     "postcss": "^8.5.33",
