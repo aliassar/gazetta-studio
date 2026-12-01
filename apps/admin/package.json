@@ -15,18 +15,18 @@
   "dependencies": {
     "@formkit/drag-and-drop": "0.9.0",
     "@hono/node-server": "^2.1.11",
-    "@lucide/vue": "^1.77.0",
-    "@tanstack/query-async-storage-persister": "^5.108.2",
-    "@tanstack/vue-query": "^5.108.2",
-    "@vueuse/core": "^15.0.0",
+    "@lucide/vue": "^1.83.0",
+    "@tanstack/query-async-storage-persister": "^5.108.4",
+    "@tanstack/vue-query": "^5.108.4",
+    "@vueuse/core": "^15.1.0",
     "gazetta": "*",
-    "hono": "^4.13.19",
+    "hono": "^4.13.23",
     "idb": "^8.0.4",
     "morphdom": "^2.7.8",
     "pinia": "^4.1.0",
-    "reka-ui": "^2.11.0",
+    "reka-ui": "^2.12.0",
     "vue": "^3.5.46",
-    "vue-router": "^5.5.1"
+    "vue-router": "^5.5.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -37,7 +37,7 @@
     "testcontainers": "^12.2.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vite": "^8.3.8",
+    "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.0.5",
     "vue-tsc": "^3.3.14"
