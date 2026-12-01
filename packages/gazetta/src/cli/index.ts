@@ -6,6 +6,7 @@ import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
+import { SELF_HOSTED_DOCS_URL } from '../docs-links.js'
 import { loadSite } from '../site-loader.js'
 import { resolvePage } from '../resolver.js'
 import { renderPage } from '../renderer.js'
@@ -1213,7 +1214,7 @@ async function runDeploy(siteDir: string, targetName?: string) {
         `  name: '${targetName}',\n  ` +
         `  bucket: '${targetName}',\n  })\n\n` +
         `For container hosts (Fly.io, Cloud Run, Railway, Render), use platform-native\n` +
-        `deploy tooling; see docs/container-deployment.md.\n`,
+        `deploy tooling; see ${SELF_HOSTED_DOCS_URL}.\n`,
     )
     process.exit(1)
   }

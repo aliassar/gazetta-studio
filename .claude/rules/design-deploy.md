@@ -205,7 +205,7 @@ gazetta deploy staging          # for another target
 
 Behavior:
 - Auto-detects site + target (first target if not specified)
-- Errors if `target.deploy` is unset: "Target 'production' has no deploy adapter configured. Either add a `deploy:` field to your site.config.ts or use platform-native deploy tooling (see docs/container-deployment.md)."
+- Errors if `target.deploy` is unset: "Target 'production' has no deploy adapter configured. Either add a `deploy:` field to your site.config.ts or use platform-native deploy tooling (see docs/self-hosted.md)."
 - Runs `target.deploy.execute(ctx)` with `outputDir` pointing at target storage's published location
 - On success: surfaces `result.url` and `result.details`
 - On failure: surfaces the `DeployError` class + message; exit code 1
@@ -231,13 +231,13 @@ Both shapes use the same `DeployAdapter` interface; the difference is internal t
 
 Per ADR-0010, container deploys (Fly.io, Cloud Run, Railway, Render, AWS App Runner, Azure App Service) don't ship as Gazetta adapters. The pattern:
 
-1. Operator writes a `Dockerfile` (or uses the canonical one from [docs/container-deployment.md](../../docs/container-deployment.md)) whose entrypoint is `gazetta serve`
+1. Operator writes a `Dockerfile` (or uses the canonical one from [docs/self-hosted.md](../../docs/self-hosted.md)) whose entrypoint is `gazetta serve`
 2. CI (or local terminal) runs `flyctl deploy` / `gcloud run deploy` / `railway up` / `render deploy` — Gazetta is never invoked at the deploy step
 3. Container starts; `gazetta serve` boots; reads `site.config.ts`; serves the configured target from its `storage:` field
 
 `gazetta serve` is the runtime; platform CLIs handle the orchestration. There's no Gazetta-specific glue to wrap.
 
-`target.deploy` stays unset for container targets. The `target-deploy-coverage` validator emits an info-severity message: "Target 'production-fly' has type: 'esi' but no `deploy:` configured. Container deployments use platform-native tooling; see [docs/container-deployment.md]." Operators dismiss or follow the link.
+`target.deploy` stays unset for container targets. The `target-deploy-coverage` validator emits an info-severity message: "Target 'production-fly' has type: 'esi' but no `deploy:` configured. Container deployments use platform-native tooling; see [docs/self-hosted.md]." Operators dismiss or follow the link.
 
 ## Target-type compatibility
 

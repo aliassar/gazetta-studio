@@ -307,7 +307,7 @@ export interface TargetConfig {
    * adapter configured" — the operator either adds a `deploy:` field
    * or uses platform-native deploy tooling (container hosts run
    * `gazetta serve` and deploy via `flyctl` / `gcloud run deploy` /
-   * etc. — see `docs/container-deployment.md`). Path X — the field's
+   * etc. — see `docs/self-hosted.md`). Path X — the field's
    * value IS the constructed adapter (see `design-deploy.md` +
    * `design-provider-config.md`).
    *

@@ -13,7 +13,7 @@
  * `cli` only, info severity. The condition is informational, not an
  * error — many legitimate setups (container hosts) leave `deploy:`
  * unset on purpose. Info points operators to
- * `docs/container-deployment.md` for recipes.
+ * the self-hosted guide (`docs/self-hosted.md`).
  *
  * # When the validator fires
  *
@@ -41,6 +41,7 @@
  *   - OCP: future target.type values flow through unchanged.
  *   - DIP: depends on `TargetConfig` shape, not on provider concretions.
  */
+import { SELF_HOSTED_DOCS_URL } from '../../docs-links.js'
 import { getEnvironment, type TargetConfig } from '../../types.js'
 import type { Issue, Validator, ValidatorInput } from '../types.js'
 
@@ -75,7 +76,7 @@ export const targetDeployCoverage: Validator = {
         message:
           `Target "${name}" has type: "${targetType}" but no \`deploy:\` configured. ` +
           `Container deployments use platform-native tooling (flyctl, gcloud, etc.) — ` +
-          `see docs/container-deployment.md for recipes.`,
+          `see ${SELF_HOSTED_DOCS_URL}.`,
         itemPath: `site.config.ts:targets.${name}`,
         subject: 'no-deploy',
       })

@@ -249,7 +249,7 @@ defineSite({
 
 | Combination | What happens | Problem |
 |-------------|-------------|---------|
-| R2 + no deploy + non-local environment | `gazetta serve` from cloud R2 is inefficient | Container hosts deploy via platform CLI (see [`docs/container-deployment.md`](../../docs/container-deployment.md)); `target-deploy-coverage` validator emits info pointing operators there |
+| R2 + no deploy + non-local environment | `gazetta serve` from cloud R2 is inefficient | Container hosts deploy via platform CLI (see [`docs/self-hosted.md`](../../docs/self-hosted.md)); `target-deploy-coverage` validator emits info pointing operators there |
 | `cache.purge` on non-Cloudflare target | Purge silently skipped | User thinks cache is purged, but it's not. Only `purge.type: cloudflare` is implemented |
 | Incompatible target.type + deploy adapter | `deploy-target-type-supported` validator errors | E.g., `type: 'dynamic'` + a `['static']`-only adapter |
 

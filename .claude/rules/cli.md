@@ -156,7 +156,7 @@ Calls `target.deploy.execute(ctx)` on the configured `DeployAdapter`. Rare — o
 - Adapters bundle their own platform glue (worker code, push-to-branch, container image, etc.)
 - Currently shipped: `cloudflareWorkersDeploy()`
 - Downstream adapters in flight: Cloudflare Pages + Functions (#204), Vercel Edge (#206), Netlify static (#209), and others — see [`docs/deploy.md`](../../docs/deploy.md)
-- Container hosts (Fly.io, Cloud Run, Railway, Render) use platform CLIs, NOT a Gazetta deploy adapter — see [`docs/container-deployment.md`](../../docs/container-deployment.md)
+- Container hosts (Fly.io, Cloud Run, Railway, Render) use platform CLIs, NOT a Gazetta deploy adapter — see [`docs/self-hosted.md`](../../docs/self-hosted.md)
 
 ```
 gazetta deploy production      # invoke target.production.deploy.execute()
