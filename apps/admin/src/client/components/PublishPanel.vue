@@ -29,6 +29,7 @@ import { PublishAuditFailedError } from '../api/client.js'
 import { usePublishApi, useHistoryApi } from '../composables/api.js'
 import { useActiveTargetStore } from '../stores/activeTarget.js'
 import { useSyncStatusStore } from '../stores/syncStatus.js'
+import { usePublishStatusStore } from '../stores/publishStatus.js'
 import { useToastStore } from '../stores/toast.js'
 import { groupedEntries, type TargetGroup } from '../composables/targetGrouping.js'
 import PublishItemList from './PublishItemList.vue'
@@ -45,6 +46,7 @@ const emit = defineEmits<{ (e: 'update:visible', v: boolean): void }>()
 
 const activeTarget = useActiveTargetStore()
 const syncStatus = useSyncStatusStore()
+const publishStatus = usePublishStatusStore()
 const toast = useToastStore()
 
 // --- Source selection -------------------------------------------------
@@ -255,6 +257,7 @@ async function undoPublish(targetName: string) {
     undoneTargets.value = next
     syncStatus.invalidate(targetName)
     syncStatus.refreshOne(targetName)
+    void publishStatus.refresh()
     toast.show(`Undone on ${targetName}`)
   } catch (err) {
     toast.showError(err, `Undo failed on ${targetName}`)
@@ -354,6 +357,7 @@ async function runPublish(opts: { skipAudit?: boolean } = {}) {
     // refresh its sync status so chips / item list reflect it.
     for (const d of dests) syncStatus.invalidate(d)
     syncStatus.refreshAll()
+    void publishStatus.refresh()
   } catch (err) {
     if (err instanceof PublishAuditFailedError) {
       // Server-side gate caught what the client-side dialog didn't —
