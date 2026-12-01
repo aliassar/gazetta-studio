@@ -34,6 +34,7 @@ import { devNotFound } from './dev-not-found.js'
 import { isInside } from './is-inside.js'
 import { isArchived } from '../archive-helpers.js'
 import { viteCacheDir } from './vite-cache-dir.js'
+import { loadEnvFiles } from './env-files.js'
 import { devRoute } from './dev-routing.js'
 import { hasSiteConfig, loadSiteManifestForCli, resolveSiteDir, resolveTarget } from './resolve-site-target.js'
 import { isStatePath, STATE_ROOT } from '../state-folders.js'
@@ -234,30 +235,13 @@ async function resolveSiteDirForCommand(cmd: string, parsed: { positional: reado
 }
 
 /**
- * Load `.env` + `.env.local` from project root and site dir, in that
- * order, so per-site secrets override project-wide defaults. Must run
- * BEFORE the first config-eval (the site's storage / deploy / etc.
+ * Must run BEFORE the first config-eval (the site's storage / deploy / etc.
  * factories read `process.env` synchronously at construction). Skipped
  * in CI — CI runners inject env directly.
- *
- * Per Q1 of CLI env-loading discipline: site-local `.env` is honored
- * (gazetta.studio has its own `.env` with R2/Cloudflare creds; this
- * function ensures factories see them at config-eval time).
  */
-function loadEnvFiles(siteDir: string): void {
+function loadEnvFilesForSite(siteDir: string): void {
   if (process.env.CI) return
-  const projectRoot = detectProjectRoot(siteDir)
-  const envDirs = projectRoot !== siteDir ? [projectRoot, siteDir] : [siteDir]
-  for (const dir of envDirs) {
-    for (const name of ['.env', '.env.local']) {
-      const envPath = join(dir, name)
-      if (!existsSync(envPath)) continue
-      for (const line of readFileSync(envPath, 'utf-8').split('\n')) {
-        const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$/)
-        if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '')
-      }
-    }
-  }
+  loadEnvFiles(siteDir, detectProjectRoot(siteDir))
 }
 
 function printHelp() {
@@ -2416,7 +2400,7 @@ async function main() {
   // ── site path. Site-local `.env` is honored (e.g.,
   // ── sites/gazetta.studio/.env with R2 creds) per design-config.md.
   siteDir = await resolveSiteDirForCommand(command, parsed)
-  loadEnvFiles(siteDir)
+  loadEnvFilesForSite(siteDir)
 
   if (command === 'build') {
     await runBuild(siteDir)
