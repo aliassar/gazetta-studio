@@ -110,6 +110,25 @@ describe('loadSite', () => {
     spy.mockRestore()
   })
 
+  it('does not warn when fragments/ is missing (static targets have none)', async () => {
+    await writeTestFile('pages/home/page.json', JSON.stringify({ template: 'default' }))
+
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const site = await loadSite({ siteDir: testDir, storage, manifest: { name: 'Test' } })
+    expect(site.fragments.size).toBe(0)
+    expect(spy).not.toHaveBeenCalledWith(expect.stringContaining('fragments/ directory not found'))
+    spy.mockRestore()
+  })
+
+  it('still warns when pages/ is missing', async () => {
+    await mkdir(join(testDir, 'fragments'), { recursive: true })
+
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await loadSite({ siteDir: testDir, storage, manifest: { name: 'Test' } })
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('pages/ directory not found'))
+    spy.mockRestore()
+  })
+
   it('loads the real starter site', async () => {
     const projectRoot = resolve(import.meta.dirname, '../../../examples/starter')
     const { starterManifest } = await import('./_helpers/starter.js')
