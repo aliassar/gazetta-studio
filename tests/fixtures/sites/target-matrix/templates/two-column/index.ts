@@ -27,10 +27,6 @@ ${children.map(c => c.css).join('\n')}`,
       .map(c => c.js)
       .filter(Boolean)
       .join('\n'),
-    head: children
-      .map(c => c.head)
-      .filter(Boolean)
-      .join('\n'),
   }
 }
 

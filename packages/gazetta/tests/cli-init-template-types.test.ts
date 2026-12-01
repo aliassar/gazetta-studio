@@ -235,6 +235,9 @@ describe("gazetta init's page-layout and children's head (#1316)", () => {
     const roots = [
       ...readdirSync(resolve(repoRoot, 'examples')).map(d => join(repoRoot, 'examples', d, 'templates')),
       ...readdirSync(resolve(repoRoot, 'sites')).map(d => join(repoRoot, 'sites', d, 'templates')),
+      ...readdirSync(resolve(repoRoot, 'tests/fixtures/sites')).map(d =>
+        join(repoRoot, 'tests', 'fixtures', 'sites', d, 'templates'),
+      ),
     ]
     const offenders: string[] = []
     for (const root of roots) {

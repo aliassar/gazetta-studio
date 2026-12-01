@@ -20,11 +20,7 @@ ${children.map(c => c.css).join('\n')}`,
     .join('\n'),
   head: `<title>${content?.title ?? ''}</title>
 ${content?.description ? `<meta name="description" content="${content.description}">` : ''}
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
-${children
-  .map(c => c.head)
-  .filter(Boolean)
-  .join('\n')}`,
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">`,
 })
 
 export default template
