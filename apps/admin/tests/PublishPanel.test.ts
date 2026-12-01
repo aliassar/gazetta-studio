@@ -20,6 +20,7 @@ import PublishPanel from '../src/client/components/PublishPanel.vue'
 import { PUBLISH_API, HISTORY_API, type PublishApi, type HistoryApi } from '../src/client/composables/api.js'
 import { useActiveTargetStore } from '../src/client/stores/activeTarget.js'
 import { useSyncStatusStore } from '../src/client/stores/syncStatus.js'
+import { usePublishStatusStore } from '../src/client/stores/publishStatus.js'
 import type { TargetInfo, PublishResult, PublishProgress } from '../src/client/api/client.js'
 
 function fakePublishApi(partial: Partial<PublishApi> = {}): PublishApi {
@@ -643,6 +644,75 @@ describe('PublishPanel', () => {
       const btn = q('[data-testid="publish-result-undo-staging"]') as HTMLButtonElement
       expect(btn.textContent?.trim()).toBe('Undone')
       expect(btn.disabled).toBe(true)
+    })
+  })
+
+  describe('site tree publish status', () => {
+    function setupTwoTargets() {
+      installTargets(
+        [
+          {
+            name: 'local',
+            environment: 'local',
+            type: 'static',
+            editable: true,
+            altText: { available: false, auto: false },
+          },
+          {
+            name: 'staging',
+            environment: 'staging',
+            type: 'static',
+            editable: false,
+            altText: { available: false, auto: false },
+          },
+        ],
+        'local',
+      )
+    }
+
+    it('refreshes the site tree publish status after a publish', async () => {
+      setupTwoTargets()
+      const refresh = vi.spyOn(usePublishStatusStore(), 'refresh').mockResolvedValue()
+      const publishStream = vi.fn(
+        async (): Promise<PublishResult[]> => [{ target: 'staging', success: true, copiedFiles: 1 }],
+      )
+      const w = await mountPanel({ publishApi: fakePublishApi({ publishStream }), initialDestination: 'staging' })
+      await pickItems(w, ['pages/home'])
+      expect(refresh).not.toHaveBeenCalled()
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(publishStream).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('refreshes the site tree publish status after undoing a publish', async () => {
+      setupTwoTargets()
+      const refresh = vi.spyOn(usePublishStatusStore(), 'refresh').mockResolvedValue()
+      const publishStream = vi.fn(
+        async (): Promise<PublishResult[]> => [{ target: 'staging', success: true, copiedFiles: 1 }],
+      )
+      const undoLastWrite = vi.fn(async () => ({
+        revision: { id: 'rev-1', timestamp: '2026-04-16T00:00:00Z', operation: 'rollback' as const, items: [] },
+        restoredFrom: 'rev-0',
+      }))
+      const w = await mountPanel({
+        publishApi: fakePublishApi({ publishStream }),
+        historyApi: fakeHistoryApi({ undoLastWrite }),
+        initialDestination: 'staging',
+      })
+      await pickItems(w, ['pages/home'])
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+      refresh.mockClear()
+
+      ;(q('[data-testid="publish-result-undo-staging"]') as HTMLElement).click()
+      await flushMicrotasks()
+
+      expect(undoLastWrite).toHaveBeenCalledWith('staging')
+      expect(refresh).toHaveBeenCalledTimes(1)
     })
   })
 
