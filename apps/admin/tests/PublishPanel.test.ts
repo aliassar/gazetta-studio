@@ -13,8 +13,8 @@
  * deserves its own tests. The parent's interaction with it is via
  * v-model:selected, which we simulate by setting store state.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PublishPanel from '../src/client/components/PublishPanel.vue'
 import { PUBLISH_API, HISTORY_API, type PublishApi, type HistoryApi } from '../src/client/composables/api.js'
@@ -135,6 +135,10 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('PublishPanel', () => {
+  // Unmount each panel before the next test clears the body: Reka 2.12 fails
+  // when a still-mounted panel updates teleported nodes that were removed.
+  enableAutoUnmount(afterEach)
+
   beforeEach(() => {
     setActivePinia(createPinia())
     document.body.innerHTML = ''
