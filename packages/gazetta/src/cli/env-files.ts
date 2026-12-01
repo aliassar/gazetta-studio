@@ -6,11 +6,13 @@ import { join } from 'node:path'
  * `env`. Site values override project values, and `.env.local` overrides
  * `.env` in each folder. Variables already set in `env` (the shell) are
  * never overwritten.
+ *
+ * The first value read wins, so files are read most specific first.
  */
 export function loadEnvFiles(siteDir: string, projectRoot: string, env: NodeJS.ProcessEnv = process.env): void {
-  const envDirs = projectRoot !== siteDir ? [projectRoot, siteDir] : [siteDir]
+  const envDirs = projectRoot !== siteDir ? [siteDir, projectRoot] : [siteDir]
   for (const dir of envDirs) {
-    for (const name of ['.env', '.env.local']) {
+    for (const name of ['.env.local', '.env']) {
       const envPath = join(dir, name)
       if (!existsSync(envPath)) continue
       for (const line of readFileSync(envPath, 'utf-8').split('\n')) {

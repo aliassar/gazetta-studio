@@ -171,7 +171,7 @@ R2_SECRET_ACCESS_KEY=your-r2-secret-key
 CLOUDFLARE_API_TOKEN=your-api-token
 ```
 
-The CLI loads `.env` and `.env.local` from the project root and the site directory before reading `site.config.ts`; variables already set in the environment win. In CI, env vars are set directly — loading is skipped whenever `CI` is set to any non-empty value.
+The CLI loads `.env` and `.env.local` from the project root and the site directory before reading `site.config.ts`; variables already set in the environment win, then the site directory's files over the project root's, and `.env.local` over `.env` in each folder. In CI, env vars are set directly — loading is skipped whenever `CI` is set to any non-empty value.
 
 Values in site.config.ts reference env vars directly via `process.env.VAR_NAME!` — they're resolved at evaluation time.
 
