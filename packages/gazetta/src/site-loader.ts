@@ -168,10 +168,8 @@ interface DiscoverFragmentsResult {
 
 async function discoverFragments(storage: StorageProvider, fragmentsDir: string): Promise<DiscoverFragmentsResult> {
   const result: DiscoverFragmentsResult = { fragments: new Map(), fragmentLocales: new Map() }
-  if (!(await storage.exists(fragmentsDir))) {
-    console.warn(`  Warning: fragments/ directory not found at ${fragmentsDir}`)
-    return result
-  }
+  // Static targets bake fragments into pages and have no fragments/ folder.
+  if (!(await storage.exists(fragmentsDir))) return result
 
   const entries = await storage.readDir(fragmentsDir)
   const subdirs = entries.filter(e => e.isDirectory)
