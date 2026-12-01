@@ -4,7 +4,7 @@
  * Surfaces the capability-gap UX at cli stage: when a non-local
  * target has runtime constraints (`type: 'dynamic'`) but no
  * `deploy:` configured, emit info-severity issue pointing to
- * docs/container-deployment.md.
+ * the self-hosted guide.
  *
  * `environment: 'local'` targets (dev / `gazetta serve` self-hosted)
  * are skipped — they don't need a platform deploy adapter.
@@ -64,7 +64,8 @@ describe('target-deploy-coverage', () => {
     expect(issues).toHaveLength(1)
     expect(issues[0].severity).toBe('info')
     expect(issues[0].message).toContain(name)
-    expect(issues[0].message).toContain('container-deployment.md')
+    expect(issues[0].message).toContain('https://gazetta.studio/docs/self-hosted')
+    expect(issues[0].message).not.toContain('container-deployment')
   })
 
   it('skips local targets (dev / gazetta serve)', async () => {
