@@ -5,7 +5,7 @@
  * compiler options and resolves `gazetta` and `zod` from this repo.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -209,4 +209,54 @@ describe('gazetta init templates escape plain text (design-content-trust.md Q2, 
     expect(home.head).not.toContain('<script')
     expect(typeof home.head).toBe('string')
   }, 90000)
+})
+
+describe("gazetta init's page-layout and children's head (#1316)", () => {
+  it("includes a child's head tags once", async () => {
+    workDir = tempDir(`init-template-head-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+    await mkdir(workDir, { recursive: true })
+    const binDir = await stubNpm()
+    const result = await runInit('my-site', binDir)
+    expect(result.code, result.output).toBe(0)
+
+    const templatesDir = join(workDir, 'my-site', 'templates')
+    const pageLayout = await loadTemplate(undefined, templatesDir, 'page-layout')
+    const tag = '<link rel="preconnect" href="https://example.com">'
+    const home = await renderComponent({
+      template: pageLayout.render,
+      content: { title: 'Home' },
+      children: [{ template: () => ({ html: '<p>x</p>', css: '', js: '', head: tag }), children: [], treePath: 'x' }],
+      treePath: '',
+    })
+    expect(home.head?.split(tag).length).toBe(2)
+  }, 90000)
+
+  it("no template in the repo collects its children's head", () => {
+    const roots = [
+      ...readdirSync(resolve(repoRoot, 'examples')).map(d => join(repoRoot, 'examples', d, 'templates')),
+      ...readdirSync(resolve(repoRoot, 'sites')).map(d => join(repoRoot, 'sites', d, 'templates')),
+    ]
+    const offenders: string[] = []
+    for (const root of roots) {
+      let entries: string[]
+      try {
+        entries = readdirSync(root, { recursive: true }).map(String)
+      } catch {
+        continue
+      }
+      for (const entry of entries.filter(e => /\.(ts|tsx|js)$/.test(e))) {
+        const path = join(root, entry)
+        if (/\.head\b/.test(readFileSync(path, 'utf-8'))) offenders.push(path.slice(repoRoot.length + 1))
+      }
+    }
+    if (
+      /\.head\b/.test(
+        readFileSync(cliPath, 'utf-8')
+          .split("'templates/page-layout/index.ts'")[1]
+          .split("'templates/hero/index.ts'")[0],
+      )
+    )
+      offenders.push('gazetta init: templates/page-layout')
+    expect(offenders).toEqual([])
+  })
 })
