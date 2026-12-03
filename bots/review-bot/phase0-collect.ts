@@ -150,7 +150,7 @@ export function parseBotPRs(stdout: string, sinceDays: number, now: number = Dat
  *
  * Returns `[]` when the branch doesn't match the improve/<known-type>- shape.
  */
-export function branchAreaCandidates(headRefName: string): string[] {
+function branchAreaCandidates(headRefName: string): string[] {
   const m = headRefName.match(/^improve\/(.+)$/)
   if (!m) return []
   const ref = m[1]!
