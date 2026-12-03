@@ -27,8 +27,6 @@ function targetsWithoutEnvironment(file: string, text: string): string[] {
       while (end < lines.length && !(indent(lines[end]) === indent(lines[start]) && lines[end].trim().startsWith('}')))
         end++
       const target = lines.slice(start, end + 1).join('\n')
-      // The pre-Cut 3 `worker:` shape in deploy.md's migration section no longer type-checks.
-      if (/\bworker:/.test(target)) return
       if (!/\benvironment:/.test(target)) missing.push(`${file}: ${lines[start].trim()}`)
     })
   }
