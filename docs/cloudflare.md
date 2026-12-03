@@ -17,20 +17,88 @@ Cloudflare Worker → fetch page from R2
 
 ## Setup
 
-### 1. Create R2 bucket
+These steps add a `production` target to a site made with `gazetta init`. The paths assume init's layout, where the site lives in `sites/main/`.
+
+You need:
+
+- A Cloudflare account. Find your account ID in the dashboard URL: `dash.cloudflare.com/<account-id>`.
+- For a custom domain, a zone for it on that account. `gazetta deploy` creates the DNS record and certificate (step 4). Without a `siteUrl`, the site is served at `https://<name>.<your-subdomain>.workers.dev`.
+
+### 1. Get credentials
+
+This section covers **storage credentials** (R2 token) and **deploy credentials** (Worker deploy). For **admin user authentication** (Cloudflare Access protecting the admin panel) see [`auth.md`](auth.md) — the `cloudflare-access` trust mode handles JWT verification against your team's published JWKS automatically.
+
+Sign Wrangler in to your account; the next step uses it to create the bucket:
+
+```bash
+npx wrangler login
+```
+
+#### R2 API token (storage credentials)
+
+R2 uses S3-compatible API tokens — same path for local dev and CI.
+
+Create the R2 API token at [dash.cloudflare.com](https://dash.cloudflare.com) → R2 →
+Manage R2 API Tokens → Create API Token. Pick "Object Read & Write" and scope it to
+your bucket (or all buckets, if you haven't created it yet). The dashboard shows the access key ID and secret access key once — copy both.
+
+#### Worker deploy token (for `gazetta deploy`)
+
+Worker deploy needs a separate Cloudflare API token at
+[dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
+with these permissions:
+
+| Permission | Access |
+|-----------|--------|
+| Account / Workers Scripts | Edit |
+| Account / R2 | Edit |
+| User / User Details | Read |
+| User / Memberships | Read |
+| Zone / Workers Routes | Edit |
+| Zone / Cache Purge | Purge |
+| Zone / Zone | Read |
+
+Set **Zone Resources** to your zone or "All zones".
+
+#### Local .env file
+
+Put all three in `sites/main/.env` (gitignored by `gazetta init`):
+
+```
+R2_ACCESS_KEY_ID=your-r2-access-key
+R2_SECRET_ACCESS_KEY=your-r2-secret-key
+CLOUDFLARE_API_TOKEN=your-cloudflare-api-token
+```
+
+The CLI loads it before it reads `site.config.ts`. Skipped when `CI=true`: CI passes them as environment variables instead ([GitHub Actions](#github-actions)).
+
+### 2. Create the R2 bucket
 
 ```bash
 npx wrangler r2 bucket create my-site
 ```
 
-### 2. Configure site.config.ts
+### 3. Add a production target to site.config.ts
+
+Keep the `local` (and `staging`) targets `gazetta init` wrote, and add `production` next to them. `local` is where you edit: without an editable target, every command stops with "No editable target".
 
 ```ts
-import { cloudflareWorkersDeploy, defineSite, r2Storage } from 'gazetta'
+import { cloudflareWorkersDeploy, defineSite, filesystemStorage, r2Storage } from 'gazetta'
 
 export default defineSite({
   name: 'My Site',
+  version: '1.0.0',
+  systemPages: ['404'],
   targets: {
+    local: {
+      storage: filesystemStorage(),
+      publicStorage: false,
+    },
+    staging: {
+      storage: filesystemStorage({ path: './dist/staging' }),
+      publicStorage: false,
+      environment: 'staging',
+    },
     production: {
       type: 'dynamic',
       environment: 'production',
@@ -60,9 +128,9 @@ export default defineSite({
 })
 ```
 
-Find your account ID in the Cloudflare dashboard URL: `dash.cloudflare.com/<account-id>`.
+Leave out `siteUrl` to serve the site on `workers.dev` only.
 
-### 3. Build + Deploy (one time)
+### 4. Build + Deploy (one time)
 
 ```bash
 npx gazetta build                # build admin UI + custom editors/fields
@@ -78,53 +146,33 @@ path in `siteUrl` (`https://mysite.com/blog`) doesn't narrow it. Cloudflare refu
 create a Custom Domain on a hostname that already has a CNAME record: delete that record
 first. Cloudflare's docs don't say what happens to other existing records on the hostname.
 
-### 4. Publish content
+### 5. Publish content
 
 ```bash
 npx gazetta publish production
 ```
 
-## Authentication
+### 6. Check it worked
 
-This section covers **storage credentials** (R2 token) and **deploy credentials** (Worker deploy). For **admin user authentication** (Cloudflare Access protecting the admin panel) see [`auth.md`](auth.md) — the `cloudflare-access` trust mode handles JWT verification against your team's published JWKS automatically.
+`gazetta deploy` prints the URL it deployed to. After publishing, request it:
 
-R2 uses S3-compatible API tokens — same path for local dev and CI.
-
-### R2 API token (storage credentials)
-
-Create the R2 API token at [dash.cloudflare.com](https://dash.cloudflare.com) → R2 →
-Manage R2 API Tokens → Create API Token. Pick "Object Read & Write" and scope it to
-your bucket. The dashboard shows the access key ID and secret access key once — copy
-both into your `.env`:
-
-```
-R2_ACCESS_KEY_ID=...
-R2_SECRET_ACCESS_KEY=...
+```bash
+curl -sI https://mysite.com | head -5    # 200, server: cloudflare
 ```
 
-These are read by `site.config.ts` at runtime. Same credentials work locally and in CI.
+### What to rerun
 
-### Worker deploy token (for `gazetta deploy`)
+| You changed | Run |
+|---|---|
+| Content (pages, fragments, assets) | `npx gazetta publish production` |
+| Templates | `npx gazetta publish production` |
+| `siteUrl`, the worker `name` or `bucket`, or a Gazetta upgrade | `npx gazetta deploy production` |
 
-Worker deploy needs a separate Cloudflare API token at
-[dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
-with these permissions:
+## GitHub Actions
 
-| Permission | Access |
-|-----------|--------|
-| Account / Workers Scripts | Edit |
-| Account / R2 | Edit |
-| User / User Details | Read |
-| User / Memberships | Read |
-| Zone / Workers Routes | Edit |
-| Zone / Cache Purge | Purge |
-| Zone / Zone | Read |
+Add the three credentials as repository secrets: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `CLOUDFLARE_API_TOKEN`.
 
-Set **Zone Resources** to your zone or "All zones".
-
-Add it as a repository secret named `CLOUDFLARE_API_TOKEN`.
-
-Example workflow:
+Example workflow, for a site made with `gazetta init`:
 
 ```yaml
 name: Deploy
@@ -133,7 +181,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'sites/my-site/**'
+      - 'sites/main/**'
+      - 'templates/**'
 
 jobs:
   deploy:
@@ -144,45 +193,23 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - run: npm run build
 
       - name: Publish to R2
-        run: npx gazetta publish sites/my-site
+        run: npx gazetta publish production
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy worker
-        run: cd sites/my-site/worker && npx wrangler deploy
+        run: npx gazetta deploy production
         env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 ```
 
-### Local .env file
-
-Create a `.env` file in your site directory (gitignored automatically):
-
-```
-R2_ACCESS_KEY_ID=your-r2-access-key
-R2_SECRET_ACCESS_KEY=your-r2-secret-key
-CLOUDFLARE_API_TOKEN=your-cloudflare-api-token
-```
-
-The CLI loads it automatically. Skipped when `CI=true`.
-
-### Storage config
-
-```ts
-import { r2Storage } from 'gazetta'
-
-storage: r2Storage({
-  accountId: 'your-account-id',
-  bucket: 'my-site',
-  accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-})
-```
+Name the target in each command: with more than one target, the CLI won't guess one in CI. Both steps need all three secrets, because both load `site.config.ts`.
 
 ## Cache
 
@@ -233,7 +260,7 @@ Every publish writes a value unique to that publish to `.gazetta/publish-generat
 
 ## Audit log
 
-Audit recording is on by default — every save / publish / delete / restore writes a structured event to the target's `.gazetta/audit/events-{instance}.jsonl`. With Cloudflare Workers admin instances, the per-instance file naming uses the worker's revision identity. See [`audit.md`](audit.md) for the full reference (privacy posture, retention, capability gating).
+Audit recording is on by default — every save / publish / delete / restore writes a structured event to the target's `.gazetta/audit/events-{instance}.jsonl`. The admin runs in Node, not in the worker. See [`audit.md`](audit.md) for the full reference (privacy posture, retention, capability gating), and [Where Gazetta keeps its own files, and when they're public](audit.md#where-gazetta-keeps-its-own-files-and-when-theyre-public) before exposing the bucket.
 
 R2-backed admin processes work the same as filesystem-backed: per-instance JSONL files mean concurrent appenders never collide on object writes. The `read:audit-log` capability gates the admin drawer; built-in `editor` and `viewer` roles do NOT grant it (wildcard-exempt). Operators wanting non-admin audit access declare a custom role with `['read:*', 'read:audit-log']`.
 
