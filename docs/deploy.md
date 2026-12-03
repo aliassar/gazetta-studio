@@ -60,8 +60,11 @@ cloudflareWorkersDeploy({
   accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,  // required
   name: 'my-site',                                 // worker name + workers.dev subdomain
   bucket: 'my-site',                               // R2 bucket name (binding: SITE_BUCKET)
+  middleware: './worker/middleware.ts',            // optional: your routes and middleware for the worker
 })
 ```
+
+`middleware` names a module whose default export the worker runs before serving pages; see [cloudflare.md](cloudflare.md#customization).
 
 Supports: `type: 'dynamic'` targets (ESI assembly at edge).
 

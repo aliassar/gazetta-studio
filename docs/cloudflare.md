@@ -287,27 +287,55 @@ The worker is a thin Hono app that:
 
 ### Customization
 
+To add your own routes or middleware to the worker (redirects, headers, an extra endpoint), point `cloudflareWorkersDeploy` at a module with the `middleware` option. `gazetta deploy` still generates the worker, its `wrangler.toml`, the R2 binding, the routes and the site's languages; it imports your module and passes its default export to the worker.
+
+```ts
+// sites/main/site.config.ts
+deploy: cloudflareWorkersDeploy({
+  apiToken: process.env.CLOUDFLARE_API_TOKEN!,
+  accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,
+  name: 'my-site',
+  bucket: 'my-site',
+  middleware: './worker/middleware.ts',   // relative to the folder holding site.config.ts
+}),
+```
+
+```ts
+// sites/main/worker/middleware.ts
+import type { CloudflareR2WorkerOptions } from 'gazetta/workers/cloudflare-r2'
+
+const middleware: CloudflareR2WorkerOptions['middleware'] = (app) => {
+  // www redirect
+  app.use('*', async (c, next) => {
+    const url = new URL(c.req.url)
+    if (url.hostname.startsWith('www.')) {
+      return c.redirect(`https://${url.hostname.slice(4)}${url.pathname}`, 301)
+    }
+    return next()
+  })
+}
+
+export default middleware
+```
+
+The middleware runs before Gazetta serves pages. Its imports resolve from your project, so packages it uses must be installed there. A hostname the worker should also answer, such as `www.mysite.com`, needs its own route or Custom Domain in the Cloudflare dashboard: the generated `wrangler.toml` covers only `siteUrl`'s hostname.
+
+### Deploying with Wrangler yourself
+
+If you need a `wrangler.toml` that `gazetta deploy` can't generate, deploy the worker with Wrangler directly. Pass the site's languages to `createWorker` yourself, or pages in other languages won't fall back to the default language:
+
 ```ts
 // worker/src/index.ts
 import { createWorker } from 'gazetta/workers/cloudflare-r2'
 
-const app = createWorker({
+export default createWorker({
+  locales: ['en', 'fr'],
+  defaultLocale: 'en',
   middleware: (app) => {
-    // www redirect
-    app.use('*', async (c, next) => {
-      const url = new URL(c.req.url)
-      if (url.hostname.startsWith('www.')) {
-        return c.redirect(`https://${url.hostname.slice(4)}${url.pathname}`, 301)
-      }
-      return next()
-    })
+    // your routes and middleware
   },
 })
-
-export default app
 ```
-
-### wrangler.toml
 
 ```toml
 name = "my-site"
@@ -315,14 +343,12 @@ main = "src/index.ts"
 compatibility_date = "2024-12-01"
 
 [[routes]]
-pattern = "mysite.com/*"
-zone_name = "mysite.com"
-
-[[routes]]                      # handle www → redirect in worker code
-pattern = "www.mysite.com/*"
-zone_name = "mysite.com"
+pattern = "mysite.com"
+custom_domain = true
 
 [[r2_buckets]]
 binding = "SITE_BUCKET"         # must match createWorker({ bucketBinding })
 bucket_name = "my-site"
 ```
+
+Keep the routes, the bucket and the languages in step with `site.config.ts` by hand.

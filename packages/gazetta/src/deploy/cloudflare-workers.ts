@@ -48,7 +48,7 @@
  */
 import { execSync } from 'node:child_process'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import type {
   DeployContext,
   DeployResult,
@@ -57,6 +57,7 @@ import type {
   WorkerRuntimeConfig,
 } from './types.js'
 import { DeployAuthError, DeployConfigError, DeployTransportError } from './errors.js'
+import { getConfigAnchor } from '../providers/factories.js'
 import { findMissing, missingMessage, withMissingOptions } from '../providers/missing-options.js'
 import { resolveTargetLanguages } from '../target-locales.js'
 import type { SiteManifest, TargetConfig } from '../types.js'
@@ -75,6 +76,12 @@ export interface CloudflareWorkersDeployOptions {
   name: string
   /** R2 bucket name the worker reads from at request time. */
   bucket: string
+  /**
+   * Path to a module whose default export is passed to `createWorker` as
+   * `middleware` (`(app) => void`). Relative paths resolve against the
+   * folder that holds `site.config.ts`.
+   */
+  middleware?: string
 }
 
 interface WranglerTomlInput {
@@ -137,15 +144,32 @@ export function workerEntryLocales(site: SiteManifest, target: TargetConfig): Wo
  * The target's locales are embedded at deploy time, so a change to them
  * needs a redeploy, like other worker settings.
  */
-export function renderWorkerEntry(locales?: WorkerEntryLocales): string {
-  const options = locales
-    ? `{ locales: ${JSON.stringify(locales.supported)}, defaultLocale: ${JSON.stringify(locales.default)}, defaultPrefix: ${locales.defaultPrefix}${
-        locales.contentLocale && locales.contentLocale !== locales.default
-          ? `, contentLocale: ${JSON.stringify(locales.contentLocale)}`
-          : ''
-      } }`
-    : ''
-  return `import { createWorker } from 'gazetta/workers/cloudflare-r2'\nexport default createWorker(${options})\n`
+export function renderWorkerEntry(locales?: WorkerEntryLocales, middlewarePath?: string): string {
+  const fields: string[] = []
+  if (locales) {
+    fields.push(
+      `locales: ${JSON.stringify(locales.supported)}`,
+      `defaultLocale: ${JSON.stringify(locales.default)}`,
+      `defaultPrefix: ${locales.defaultPrefix}`,
+    )
+    if (locales.contentLocale && locales.contentLocale !== locales.default) {
+      fields.push(`contentLocale: ${JSON.stringify(locales.contentLocale)}`)
+    }
+  }
+  let imports = `import { createWorker } from 'gazetta/workers/cloudflare-r2'\n`
+  if (middlewarePath) {
+    // Wrangler bundles from a temp folder, so the module is imported by
+    // absolute path; its own imports then resolve from the site's project.
+    imports += `import middleware from ${JSON.stringify(middlewarePath.replace(/\\/g, '/'))}\n`
+    fields.push('middleware')
+  }
+  const options = fields.length > 0 ? `{ ${fields.join(', ')} }` : ''
+  return `${imports}export default createWorker(${options})\n`
+}
+
+/** The `middleware` option's module path, absolute. Pure function. */
+export function resolveMiddlewarePath(path: string, anchor: string | null): string {
+  return isAbsolute(path) ? path : anchor ? resolve(anchor, path) : resolve(path)
 }
 
 /**
@@ -210,6 +234,7 @@ export function cloudflareWorkersDeploy(opts: CloudflareWorkersDeployOptions): W
   ])
 
   const { apiToken, accountId, name: workerName, bucket } = opts
+  const middlewarePath = opts.middleware ? resolveMiddlewarePath(opts.middleware, getConfigAnchor()) : undefined
 
   return withMissingOptions<WorkerCapableDeployAdapter>(
     {
@@ -253,7 +278,7 @@ export function cloudflareWorkersDeploy(opts: CloudflareWorkersDeployOptions): W
           await writeFile(join(tmpDir, 'wrangler.toml'), tomlBody)
           await writeFile(
             join(tmpDir, 'index.ts'),
-            renderWorkerEntry(ctx.site ? workerEntryLocales(ctx.site, target) : undefined),
+            renderWorkerEntry(ctx.site ? workerEntryLocales(ctx.site, target) : undefined, middlewarePath),
           )
           await writeFile(
             join(tmpDir, 'package.json'),

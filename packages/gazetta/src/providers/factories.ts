@@ -31,7 +31,8 @@ export function setConfigAnchor(absolutePath: string | null): void {
   ;(globalThis as AnchorHolder)[ANCHOR_KEY] = absolutePath
 }
 
-function getConfigAnchor(): string | null {
+/** @internal — the folder holding the config file being evaluated, or null outside the loader. */
+export function getConfigAnchor(): string | null {
   return (globalThis as AnchorHolder)[ANCHOR_KEY] ?? null
 }
 
