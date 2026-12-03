@@ -116,7 +116,7 @@ export interface InfoOverrideRow {
   bytes: 'bytes' | 'metadata only'
 }
 
-export interface InfoReferenceRow {
+interface InfoReferenceRow {
   /** `pages/home`, `fragments/header:fr`, etc. */
   path: string
 }
