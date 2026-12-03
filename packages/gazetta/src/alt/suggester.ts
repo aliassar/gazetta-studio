@@ -47,7 +47,7 @@
  *     and `composePrompt` (utilities); no knowledge of any provider
  */
 import { composePrompt } from '../ai/compose-prompt.js'
-import { AIError, AIInvalidResponseError } from '../ai/errors.js'
+import { AIError } from '../ai/errors.js'
 import { prepareForVision } from '../ai/vision-prep.js'
 import {
   type AltGenerateInput,
@@ -182,10 +182,3 @@ export function createAltSuggester(opts: CreateAltSuggesterOptions): AltSuggeste
     },
   }
 }
-
-// Re-export AI error types so callers/tests can pattern-match without
-// importing from `ai/`. Useful during the brief window where adapter
-// implementations distinguish unavailable vs. failed vs. invalid-
-// response; in practice route handlers only need the suggester's
-// null/non-null result.
-export { AIInvalidResponseError }
