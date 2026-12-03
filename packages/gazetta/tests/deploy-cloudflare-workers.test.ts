@@ -24,6 +24,7 @@ import {
   extractDeployUrl,
   renderWorkerEntry,
   renderWranglerToml,
+  resolveMiddlewarePath,
 } from '../src/deploy/cloudflare-workers.js'
 import { DeployConfigError } from '../src/deploy/errors.js'
 
@@ -159,6 +160,46 @@ describe('renderWorkerEntry() — pure entry code generator', () => {
     expect(code).toContain(
       'export default createWorker({ locales: ["en","fr"], defaultLocale: "en", defaultPrefix: false })',
     )
+  })
+
+  it('imports the middleware module and passes it alongside the locales (#1322)', () => {
+    const code = renderWorkerEntry(
+      { supported: ['en', 'fr'], default: 'en', defaultPrefix: false },
+      '/site/worker/middleware.ts',
+    )
+    expect(code).toContain('import middleware from "/site/worker/middleware.ts"')
+    expect(code).toContain(
+      'export default createWorker({ locales: ["en","fr"], defaultLocale: "en", defaultPrefix: false, middleware })',
+    )
+  })
+
+  it('passes only the middleware when the site has no locales', () => {
+    const code = renderWorkerEntry(undefined, '/site/worker/middleware.ts')
+    expect(code).toContain('export default createWorker({ middleware })')
+  })
+
+  it('writes Windows paths with forward slashes', () => {
+    expect(renderWorkerEntry(undefined, 'C:\\site\\worker\\middleware.ts')).toContain(
+      'import middleware from "C:/site/worker/middleware.ts"',
+    )
+  })
+
+  it('leaves the entry unchanged without middleware', () => {
+    expect(renderWorkerEntry()).toBe(
+      "import { createWorker } from 'gazetta/workers/cloudflare-r2'\nexport default createWorker()\n",
+    )
+  })
+})
+
+describe('resolveMiddlewarePath() — middleware option path (#1322)', () => {
+  it('resolves a relative path against the folder holding site.config.ts', () => {
+    expect(resolveMiddlewarePath('./worker/middleware.ts', '/proj/sites/main')).toBe(
+      '/proj/sites/main/worker/middleware.ts',
+    )
+  })
+
+  it('keeps an absolute path', () => {
+    expect(resolveMiddlewarePath('/abs/middleware.ts', '/proj/sites/main')).toBe('/abs/middleware.ts')
   })
 })
 
