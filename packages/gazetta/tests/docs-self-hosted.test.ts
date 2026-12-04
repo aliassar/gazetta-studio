@@ -43,6 +43,7 @@ afterEach(() => {
 })
 
 describe('docs/self-hosted.md (#1324)', () => {
+  // Loading the doc's config transpiles the package source on first import: about 6 s on a busy CI runner.
   it('step 1 keeps the editable target and adds a private dynamic production target', async () => {
     const [ts] = codeBlocks(section(/Configure a target/), 'ts')
     dir = mkdtempSync(join(here, '.tmp-docs-self-hosted-'))
@@ -53,7 +54,7 @@ describe('docs/self-hosted.md (#1324)', () => {
     expect(listEditableTargets(targets)).toContain('local')
     expect(getType(targets.production)).toBe('dynamic')
     expect(isPublicStorage(targets.production)).toBe(false)
-  })
+  }, 30_000)
 
   it('names the target in every publish and serve command outside Options', () => {
     const options = section(/^## Options/)

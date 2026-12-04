@@ -43,6 +43,7 @@ afterEach(() => {
 })
 
 describe('docs/cloudflare.md setup on an init site (#1321)', () => {
+  // Loading the doc's config transpiles the package source on first import, which can pass 5 s on CI.
   it('step 2 keeps an editable target next to production', async () => {
     const ts = codeBlock(section(/site\.config\.ts/), 'ts').replace(/from 'gazetta'/g, "from '../../src/index.js'")
     dir = mkdtempSync(join(here, '.tmp-docs-cloudflare-'))
@@ -63,7 +64,7 @@ describe('docs/cloudflare.md setup on an init site (#1321)', () => {
     } finally {
       process.env = saved
     }
-  })
+  }, 30_000)
 
   it('explains credentials and wrangler login before the steps that need them', () => {
     const credentials = doc.search(/^### 1\. .*credentials/im)
