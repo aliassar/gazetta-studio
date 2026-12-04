@@ -124,7 +124,7 @@ Two validators surface deploy-related issues at `npx gazetta validate`:
 
 | Error class | When | Operator action |
 |---|---|---|
-| `DeployConfigError` | `execute()` throws when the factory was called without a required option | Set the variable the message names |
+| `DeployConfigError` | `execute()` throws when the factory was called without a required option, or when the adapter needs a tool your project doesn't have (Wrangler, for `cloudflareWorkersDeploy`) | Set the variable the message names, or install the tool it names (`npm i -D wrangler`) |
 | `DeployAuthError` | Adapter execute() rejects credentials at deploy time | Check API token + account ID |
 | `DeployTransportError` | Network / platform SDK failure (timeout, 5xx, DNS) | Retry or investigate platform status |
 | `DeployContentError` | Reserved for adapters that upload the target's stored files; none of today's adapters throw it | Run `npx gazetta publish <target>` first |
