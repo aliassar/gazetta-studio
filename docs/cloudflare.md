@@ -28,10 +28,11 @@ You need:
 
 This section covers **storage credentials** (R2 token) and **deploy credentials** (Worker deploy). For **admin user authentication** (Cloudflare Access protecting the admin panel) see [`auth.md`](auth.md) — the `cloudflare-access` trust mode handles JWT verification against your team's published JWKS automatically.
 
-Install the S3 client that `r2Storage` uses (an optional peer dependency `gazetta init` doesn't install), and sign Wrangler in to your account; the next step uses it to create the bucket:
+Install the S3 client that `r2Storage` uses and Wrangler, which `gazetta deploy` runs (optional peer dependencies `gazetta init` doesn't install, so your lockfile pins their versions), and sign Wrangler in to your account; the next step uses it to create the bucket:
 
 ```bash
 npm install @aws-sdk/client-s3 @aws-sdk/lib-storage
+npm i -D wrangler
 npx wrangler login
 ```
 

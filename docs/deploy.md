@@ -70,6 +70,8 @@ Supports: `type: 'dynamic'` targets (ESI assembly at edge).
 
 With `target.siteUrl` set, the deploy attaches the worker to the `siteUrl` hostname (apex or subdomain) as a Cloudflare [Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), which covers every path on that hostname. Cloudflare creates the DNS record and certificate; it refuses a hostname that already has a CNAME record. See [cloudflare.md](cloudflare.md).
 
+The adapter runs the Wrangler installed in your project, an optional peer dependency: install it with `npm i -D wrangler`, so your lockfile pins its version. Without it, `gazetta deploy` stops and prints that command.
+
 At deploy time the adapter passes the factory's `apiToken` and `accountId` to Wrangler. The token needs the permissions listed in [cloudflare.md](cloudflare.md#worker-deploy-token-for-gazetta-deploy). Find your account ID in the Cloudflare dashboard URL: `dash.cloudflare.com/<account-id>`.
 
 ### Other adapters

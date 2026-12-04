@@ -46,9 +46,10 @@
  *     not on this factory directly. Future CF Pages + Functions
  *     adapter substitutes through the same contract.
  */
-import { execSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
   DeployContext,
   DeployResult,
@@ -206,6 +207,27 @@ export function extractDeployUrl(stdout: string, siteUrl: string | undefined): s
   return nonGithub
 }
 
+/**
+ * The Wrangler CLI script installed in the site's project: the first
+ * `node_modules/wrangler` found walking up from `fromDir`, as Node resolves
+ * packages. Undefined when none is installed.
+ */
+export function findWranglerBin(fromDir: string): string | undefined {
+  let dir = resolve(fromDir)
+  for (;;) {
+    const pkgDir = join(dir, 'node_modules', 'wrangler')
+    const pkgFile = join(pkgDir, 'package.json')
+    if (existsSync(pkgFile)) {
+      const { bin } = JSON.parse(readFileSync(pkgFile, 'utf-8')) as { bin?: string | Record<string, string> }
+      const script = typeof bin === 'string' ? bin : bin?.wrangler
+      if (script) return join(pkgDir, script)
+    }
+    const parent = dirname(dir)
+    if (parent === dir) return undefined
+    dir = parent
+  }
+}
+
 export function cloudflareWorkersDeploy(opts: CloudflareWorkersDeployOptions): WorkerCapableDeployAdapter {
   // A missing option fails at execute(), not here, so the config still loads
   // for commands that don't deploy this target (#1185). Bad credentials
@@ -234,7 +256,8 @@ export function cloudflareWorkersDeploy(opts: CloudflareWorkersDeployOptions): W
   ])
 
   const { apiToken, accountId, name: workerName, bucket } = opts
-  const middlewarePath = opts.middleware ? resolveMiddlewarePath(opts.middleware, getConfigAnchor()) : undefined
+  const anchor = getConfigAnchor()
+  const middlewarePath = opts.middleware ? resolveMiddlewarePath(opts.middleware, anchor) : undefined
 
   return withMissingOptions<WorkerCapableDeployAdapter>(
     {
@@ -264,6 +287,16 @@ export function cloudflareWorkersDeploy(opts: CloudflareWorkersDeployOptions): W
       async execute(ctx: DeployContext): Promise<DeployResult> {
         if (missing.length > 0) throw new DeployConfigError(missingMessage(missing), ADAPTER_NAME)
         const { target, logger, signal } = ctx
+
+        // The deploy runs from a temp folder, so Wrangler is looked up from
+        // the site's project, whose lockfile pins it.
+        const wranglerBin = findWranglerBin(anchor ?? process.cwd())
+        if (!wranglerBin) {
+          throw new DeployConfigError(
+            'cloudflareWorkersDeploy needs Wrangler installed in your project. Install it: npm i -D wrangler',
+            ADAPTER_NAME,
+          )
+        }
 
         const tmpDir = join(process.cwd(), '.gazetta-deploy')
         await rm(tmpDir, { recursive: true, force: true })
@@ -300,7 +333,7 @@ export function cloudflareWorkersDeploy(opts: CloudflareWorkersDeployOptions): W
 
           // Wrangler reads CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID
           // from env per its own convention; pass through.
-          const wranglerOut = execSync('npx wrangler deploy', {
+          const wranglerOut = execFileSync(process.execPath, [wranglerBin, 'deploy'], {
             cwd: tmpDir,
             stdio: 'pipe',
             env: { ...process.env, CLOUDFLARE_API_TOKEN: apiToken, CLOUDFLARE_ACCOUNT_ID: accountId },
