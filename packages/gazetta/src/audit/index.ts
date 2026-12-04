@@ -16,7 +16,6 @@ export { computePseudonymizedId, pseudonymizeActor, type ActorPseudonymMode } fr
 export {
   extractSourceIp,
   processSourceIp,
-  type SourceIpExtractionContext,
   type SourceIpMode,
 } from './source-ip.js'
 export { processUserAgent, type UserAgentMode } from './user-agent.js'
