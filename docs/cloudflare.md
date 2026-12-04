@@ -28,9 +28,10 @@ You need:
 
 This section covers **storage credentials** (R2 token) and **deploy credentials** (Worker deploy). For **admin user authentication** (Cloudflare Access protecting the admin panel) see [`auth.md`](auth.md) — the `cloudflare-access` trust mode handles JWT verification against your team's published JWKS automatically.
 
-Sign Wrangler in to your account; the next step uses it to create the bucket:
+Install the S3 client that `r2Storage` uses (an optional peer dependency `gazetta init` doesn't install), and sign Wrangler in to your account; the next step uses it to create the bucket:
 
 ```bash
+npm install @aws-sdk/client-s3 @aws-sdk/lib-storage
 npx wrangler login
 ```
 
@@ -102,6 +103,8 @@ export default defineSite({
     production: {
       type: 'dynamic',
       environment: 'production',
+      // The bucket has no public access; only the worker reads it, so it can keep history.
+      publicStorage: false,
       storage: r2Storage({
         accountId: 'your-cloudflare-account-id',
         bucket: 'my-site',
@@ -157,7 +160,7 @@ npx gazetta publish production
 `gazetta deploy` prints the URL it deployed to. After publishing, request it:
 
 ```bash
-curl -sI https://mysite.com | head -5    # 200, server: cloudflare
+curl -sfI https://mysite.com | head -5    # your siteUrl, or the workers.dev URL; expect 200, server: cloudflare
 ```
 
 ### What to rerun
@@ -166,7 +169,8 @@ curl -sI https://mysite.com | head -5    # 200, server: cloudflare
 |---|---|
 | Content (pages, fragments, assets) | `npx gazetta publish production` |
 | Templates | `npx gazetta publish production` |
-| `siteUrl`, the worker `name` or `bucket`, or a Gazetta upgrade | `npx gazetta deploy production` |
+| The worker `name`, the site's languages, or a Gazetta upgrade | `npx gazetta deploy production` |
+| `siteUrl` or `bucket` | `npx gazetta deploy production`, then `npx gazetta publish production` |
 
 ## GitHub Actions
 
@@ -183,6 +187,12 @@ on:
     paths:
       - 'sites/main/**'
       - 'templates/**'
+      - 'package.json'
+      - 'package-lock.json'
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -209,7 +219,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 ```
 
-Name the target in each command: with more than one target, the CLI won't guess one in CI. Both steps need all three secrets, because both load `site.config.ts`.
+Name the target in each command: with more than one target, the CLI won't guess one in CI. Both steps need all three secrets, because both load `site.config.ts`. The `concurrency` group lets a running publish finish before the next one starts, so an older run can't overwrite newer content.
 
 ## Cache
 
