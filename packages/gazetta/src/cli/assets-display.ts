@@ -105,13 +105,13 @@ interface InfoSection {
   rows: readonly { label: string; value: string }[]
 }
 
-export interface InfoVariantRow {
+interface InfoVariantRow {
   width: string
   size: string
   path: string
 }
 
-export interface InfoOverrideRow {
+interface InfoOverrideRow {
   selector: string
   bytes: 'bytes' | 'metadata only'
 }

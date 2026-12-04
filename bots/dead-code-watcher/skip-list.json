@@ -68,28 +68,6 @@
     },
     {
       "fingerprint": {
-        "kind": "type",
-        "path": "packages/gazetta/src/cli/assets-display.ts",
-        "symbol": "InfoVariantRow"
-      },
-      "reason": "planned-feature",
-      "reasonNote": "Structural API surface designed for a planned `--format json` flag. The file's own JSDoc on `InfoSection` (line 100-102) explicitly states: 'Decoupling this from the renderer means a future `--format json` consumes the same data structure.' `InfoVariantRow` is one of four sibling row-type interfaces (`InfoSection`, `InfoVariantRow`, `InfoOverrideRow`, `InfoReferenceRow`) that compose the exported `InfoOutput` shape — all exported symmetrically as the building blocks of the future stable structured output. `InfoVariantRow` IS used internally on line 128 (`variants: InfoVariantRow[]` inside the `InfoOutput` interface) and the export is the registration point for the planned future `--format json` consumers. The file is NOT in `packages/gazetta/package.json`'s `exports` map today, so this isn't a `public-api` skip — it's planned-feature scaffolding for an upcoming CLI flag, not a current public surface. Knip flagged only `InfoVariantRow` of the symmetric quartet; if the maintainer ever decides to drop the export defensively, the right move is to drop `export` on all four row types together (symmetric refactor) or to ship `--format json` so the exports earn their keep — neither is in scope for a 'this bot deletes; doesn't redesign' run. Precedent: matches the `defaultPreprocessors` skip-entry pattern (top-of-module JSDoc enumerating planned future use) and the `HasDownloadableBrand` situation (knip flagging one of a symmetric type group whose proper resolution is a maintainer-decided refactor). Cost of keeping: one named interface export, type-level only, no runtime cost. Cost of dropping: re-adding it (and the sibling row types) when `--format json` ships, plus surprising the next reader who finds an asymmetric public/private split across the four row types.",
-      "addedAt": "2026-06-20T06:59:57Z",
-      "addedBy": "bot"
-    },
-    {
-      "fingerprint": {
-        "kind": "type",
-        "path": "packages/gazetta/src/cli/assets-display.ts",
-        "symbol": "InfoOverrideRow"
-      },
-      "reason": "needs-human",
-      "reasonNote": "Knip false positive of the same shape as `HasDownloadableBrand` (entry 5): the type is structurally used INSIDE its declaration file but never imported externally. `InfoOverrideRow` is used at line 130 as the element type of `InfoOutput.overrides: InfoOverrideRow[]`, where `InfoOutput` is the public type imported by `assets-cli.ts:21` and consumed by `emitInfo()` (which reads `info.overrides[i].selector` and `info.overrides[i].bytes`). Tests in `packages/gazetta/tests/cli-assets-display.test.ts` exercise the field shape at lines 196-199. Three sibling types in the same file follow the EXACT same pattern — `InfoSection` (line 103, used as `metadata: InfoSection`), `InfoVariantRow` (line 108, used as `variants: InfoVariantRow[]`), `InfoReferenceRow` (line 119, used as `references: InfoReferenceRow[]`) — all four exported, all four used only as `InfoOutput` field types within the same file, none imported externally. Knip flagged only `InfoOverrideRow`; the asymmetry mirrors the `Has*Brand` triple where knip flagged one of three with identical usage. The proper resolution is a refactor — either drop the `export` keyword from all four sibling row types (making them internal helpers to `InfoOutput`'s shape declaration) or accept that all four form a symmetric exported sub-shape API alongside the parent `InfoOutput` type. Unilaterally dropping the `export` from only `InfoOverrideRow` would break the deliberate parallel structure (4 sibling types declared back-to-back at lines 103-122, each two/three lines, all exported, each named as the element type of a single `InfoOutput` field) and create a 'why is this one different?' question for future readers. Verified the file is not in `packages/gazetta/package.json`'s `exports` map — it's an internal CLI module, so none of the four sibling row types are public API today. The per-finding prompt's 'this bot deletes; it doesn't redesign' rule excludes the consistent refactor. Cost of keeping: one `export` keyword the symbol-table grep occasionally crosses.",
-      "addedAt": "2026-06-20T00:00:00Z",
-      "addedBy": "bot"
-    },
-    {
-      "fingerprint": {
         "kind": "export",
         "path": "packages/gazetta/src/transforms/index.ts",
         "symbol": "cloudflareAdapter"
