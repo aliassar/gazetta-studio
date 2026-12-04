@@ -49,7 +49,7 @@ import type { ComponentEntry, InlineComponent } from './types.js'
  * as a string type alias so call sites read cleanly without coupling
  * to the underlying generator's specifics.
  */
-export type ComponentId = string
+type ComponentId = string
 
 /**
  * Generator function — `() => ComponentId`. Default implementation
