@@ -92,8 +92,9 @@ Description=my-site
 After=network.target
 
 [Service]
+User=my-site
 WorkingDirectory=/srv/my-site
-ExecStart=/usr/bin/npx gazetta serve production -p 8080
+ExecStart=/usr/bin/npx gazetta serve production -p 8080 --host 127.0.0.1
 Restart=always
 Environment=NODE_ENV=production
 
@@ -101,7 +102,7 @@ Environment=NODE_ENV=production
 WantedBy=multi-user.target
 ```
 
-`gazetta serve` speaks plain HTTP; put a [reverse proxy](#reverse-proxy) in front of it for HTTPS.
+`gazetta serve` speaks plain HTTP; put a [reverse proxy](#reverse-proxy) in front of it for HTTPS. The unit runs as an unprivileged `my-site` user that can read the site folder, and `--host 127.0.0.1` lets only the proxy on the same machine reach it.
 
 ### 4. Run admin CMS (optional)
 
@@ -230,7 +231,7 @@ server {
     }
 
     location / {
-        proxy_pass http://localhost:8080;
+        proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -239,7 +240,7 @@ server {
 }
 ```
 
-With `proxy_cache` set, Nginx caches pages for as long as their `s-maxage` allows; without it, Nginx caches nothing. For HTTPS, add a `listen 443 ssl` server with your certificate (for example from Certbot), or use Caddy, which gets one by itself.
+With `proxy_cache` set, Nginx caches pages for as long as their `s-maxage` allows; without it, Nginx caches nothing. A publish doesn't clear Nginx's cache, so a republished page shows once its cached copy expires: lower the target's `cache.edge` if pages must update sooner. For HTTPS, add a `listen 443 ssl` server with your certificate (for example from Certbot), or use Caddy, which gets one by itself.
 
 ### Behind a CDN
 
