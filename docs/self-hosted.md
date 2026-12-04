@@ -1,6 +1,6 @@
 # Self-Hosted Deployment
 
-Deploy Gazetta sites on your own infrastructure — VPS, Docker, Fly.io, or any Node.js host. Pages are pre-rendered and stored in your chosen storage, assembled at request time by a Node server.
+Deploy Gazetta sites on your own infrastructure — VPS, Docker, Fly.io, or any Node.js host. On a `dynamic` target, components are pre-rendered and stored in your chosen storage, and a Node server assembles each page at request time.
 
 ## How it works
 
@@ -13,24 +13,42 @@ gazetta serve   → fetch page from storage
                 → serve with ETag + Cache-Control
 ```
 
-Same assembly logic as the [Cloudflare deployment](./cloudflare.md), but runs on Node instead of a Worker.
+Same assembly logic as the [Cloudflare deployment](./cloudflare.md), but runs on Node instead of a Worker. This is what a `type: 'dynamic'` target does. A `static` target (the default without a worker deploy adapter) stores whole pages at publish time instead; `gazetta serve` sends them as they are, with `Cache-Control: max-age=0, must-revalidate`, so the cache settings below don't apply to it.
 
 ## Setup
 
+These steps add a `production` target to a site made with `gazetta init`. The paths assume init's layout, where the site lives in `sites/main/`.
+
 ### 1. Configure a target
 
+Keep the `local` (and `staging`) targets `gazetta init` wrote, and add `production` next to them. `local` is where you edit: without an editable target, every command stops with "No editable target".
+
 ```ts
-// site.config.ts
+// sites/main/site.config.ts
 import { defineSite, filesystemStorage } from 'gazetta'
 
 export default defineSite({
   name: 'My Site',
+  version: '1.0.0',
+  systemPages: ['404'],
   targets: {
+    local: {
+      storage: filesystemStorage(),
+      publicStorage: false,
+    },
+    staging: {
+      storage: filesystemStorage({ path: './dist/staging' }),
+      publicStorage: false,
+      environment: 'staging',
+    },
     production: {
-      environment: 'production',           // default is 'local'; opt this one into 'production' for admin UI confirmation
+      type: 'dynamic',                     // assembled at request time, so the cache settings apply
+      environment: 'production',           // default is 'local'; 'production' gets the admin's confirmation
+      // Served only by `gazetta serve`, which never serves `.gazetta/`, so it can keep history and audit.
+      publicStorage: false,
       storage: filesystemStorage({ path: './dist/production' }),
       siteUrl: 'https://mysite.com',
-      cache: {                             // browser and edge apply to ESI targets (type: 'dynamic'); static pages always revalidate
+      cache: {
         browser: 0,
         edge: 86400,
       },
@@ -52,16 +70,38 @@ Any storage provider works (operators import the factory from `gazetta`):
 
 ```bash
 npx gazetta build              # build admin UI + bundle custom editors/fields
-npx gazetta publish             # pre-render pages/fragments → upload to storage
+npx gazetta publish production  # pre-render pages/fragments → write to storage
 ```
+
+Name the target in every command: with more than one target, the CLI asks which one, and with `CI` set it stops with an error instead.
+
+Publishing runs wherever the target's storage is. With `filesystemStorage`, that's the server itself (or the image build, as in the first [Dockerfile](#docker), where a content change means a new image). With S3, R2 or Azure storage, publish from your machine or CI and the server picks up the new content on the next request.
 
 ### 3. Serve pages
 
 ```bash
-npx gazetta serve -p 8080
+npx gazetta serve production -p 8080
 ```
 
-Serves published pages from the target's storage.
+Serves published pages from the target's storage. Keep the process running with your platform's process manager, for example a systemd unit:
+
+```ini
+# /etc/systemd/system/my-site.service
+[Unit]
+Description=my-site
+After=network.target
+
+[Service]
+WorkingDirectory=/srv/my-site
+ExecStart=/usr/bin/npx gazetta serve production -p 8080
+Restart=always
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`gazetta serve` speaks plain HTTP; put a [reverse proxy](#reverse-proxy) in front of it for HTTPS.
 
 ### 4. Run admin CMS (optional)
 
@@ -87,7 +127,7 @@ See [`auth.md`](auth.md) for the full trust-mode reference (cloudflare-access, a
 ## Options
 
 ```bash
-gazetta serve                      # first target, port 3000
+gazetta serve                      # asks which target when there are several; port 3000
 gazetta serve production           # specific target
 gazetta serve -p 8080              # custom port
 gazetta serve staging -p 3001     # combine
@@ -131,7 +171,7 @@ For multi-instance self-hosted deployments (Kubernetes, multi-replica VMs), per-
 
 Audit events live in the same target storage as content; they're picked up by your existing target backup. The `.gazetta/audit/` directory is gitignored — runtime state, not source.
 
-`gazetta serve` refuses `/.gazetta/…` and Gazetta's other private files on every target type. If nginx, Caddy, Apache or a static host reads the target's storage folder directly instead, the audit log and page history under `.gazetta/` are downloadable: block `/.gazetta/` at that server (see [Nginx](#nginx)) or leave it out of the upload. A target whose storage visitors can reach should be public (`publicStorage: true`, the default unless the target is an editing folder), so Gazetta keeps no history or audit there. Details: [Where Gazetta keeps its own files, and when they're public](audit.md#where-gazetta-keeps-its-own-files-and-when-theyre-public).
+`gazetta serve` never serves `/.gazetta/…` or Gazetta's other private files, so a target served only by it can set `publicStorage: false` and keep its history and audit, as the example does. If nginx, Caddy, Apache or a static host reads the target's storage folder directly instead, the audit log and page history under `.gazetta/` are downloadable: block `/.gazetta/` at that server (see [Nginx](#nginx)) or leave it out of the upload, or make the target public (`publicStorage: true`, the default unless the target is an editing folder) so Gazetta keeps no history or audit there. Details: [Where Gazetta keeps its own files, and when they're public](audit.md#where-gazetta-keeps-its-own-files-and-when-theyre-public).
 
 ## Docker
 
@@ -140,13 +180,13 @@ FROM node:22-slim
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --production
+RUN npm ci --omit=dev
 
 COPY . .
-RUN npx gazetta publish
+RUN npx gazetta publish production
 
 EXPOSE 8080
-CMD ["npx", "gazetta", "serve", "-p", "8080"]
+CMD ["npx", "gazetta", "serve", "production", "-p", "8080"]
 ```
 
 Or with a remote storage target (S3/R2):
@@ -156,12 +196,12 @@ FROM node:22-slim
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --production
+RUN npm ci --omit=dev
 
 COPY . .
 
 EXPOSE 8080
-CMD ["npx", "gazetta", "serve", "-p", "8080"]
+CMD ["npx", "gazetta", "serve", "production", "-p", "8080"]
 ```
 
 Pass storage credentials as environment variables:
@@ -178,6 +218,8 @@ docker run -p 8080:8080 \
 ### Nginx
 
 ```nginx
+proxy_cache_path /var/cache/nginx/my-site keys_zone=my_site:10m max_size=1g inactive=1d;
+
 server {
     listen 80;
     server_name mysite.com;
@@ -191,11 +233,13 @@ server {
         proxy_pass http://localhost:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache my_site;
     }
 }
 ```
 
-Nginx respects `s-maxage` from the response headers — it will cache pages at the proxy level.
+With `proxy_cache` set, Nginx caches pages for as long as their `s-maxage` allows; without it, Nginx caches nothing. For HTTPS, add a `listen 443 ssl` server with your certificate (for example from Certbot), or use Caddy, which gets one by itself.
 
 ### Behind a CDN
 
@@ -220,11 +264,9 @@ app = "my-site"
 [http_service]
   internal_port = 8080
   force_https = true
-
-[[services.ports]]
-  port = 443
-  handlers = ["tls", "http"]
 ```
+
+`[http_service]` already serves ports 80 and 443 with TLS.
 
 ```bash
 fly deploy
@@ -237,7 +279,7 @@ fly deploy
 | Runtime | Node.js / Bun | V8 isolate |
 | Storage | Any (filesystem, S3, R2, Azure) | R2 only |
 | Cache | Reverse proxy / CDN | Cloudflare Cache API |
-| Deploy | Docker / systemd / PM2 | `wrangler deploy` |
+| Deploy | Docker / systemd / PM2 | `gazetta deploy` |
 | Cold start | None (long-running process) | ~1ms (isolate) |
 | Cost | Your server | Workers free tier / paid |
 
