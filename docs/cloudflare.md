@@ -309,7 +309,7 @@ const middleware: CloudflareR2WorkerOptions['middleware'] = (app) => {
   app.use('*', async (c, next) => {
     const url = new URL(c.req.url)
     if (url.hostname.startsWith('www.')) {
-      return c.redirect(`https://${url.hostname.slice(4)}${url.pathname}`, 301)
+      return c.redirect(`https://${url.hostname.slice(4)}${url.pathname}${url.search}`, 301)
     }
     return next()
   })
