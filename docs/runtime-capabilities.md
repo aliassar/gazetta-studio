@@ -120,7 +120,7 @@ When `redirects.format` is `'none'` (or unset), no file is emitted. Worker-serve
 
 For deployments that can't honor `_redirects` (raw S3 static-website, basic CDN configurations), the gap is structural — there's no mechanism the host can run to emit 301/410. Two paths to close it:
 
-1. **Serve the target with a worker or a server.** Switch to `type: 'dynamic'` with `cloudflareWorkersDeploy` (see [deploy.md](deploy.md)), or serve the target with `gazetta serve`.
+1. **Serve the target with a worker or a server.** Switch to `type: 'dynamic'` on `r2Storage`, deployed with `cloudflareWorkersDeploy` (the worker reads the same R2 bucket; see [deploy.md](deploy.md)), or serve the target with `gazetta serve`.
 2. **Migrate to a host that honors `_redirects`** — Cloudflare Pages and Netlify both do, with no per-deployment config beyond the file existing at the site root. Gazetta has no deploy adapter for either yet ([#204](https://github.com/gazetta-studio/gazetta-studio/issues/204), [#209](https://github.com/gazetta-studio/gazetta-studio/issues/209), [#210](https://github.com/gazetta-studio/gazetta-studio/issues/210)), so upload the target's folder with the host's own tools.
 
 The capability-gap UX makes the choice visible at config-validation time; you don't need to dig through documentation to discover the limitation.
