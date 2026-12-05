@@ -17,13 +17,11 @@ The capability vocabulary is a closed enum that grows additively as new features
 
 | Target type                                     | `redirects` | `gone-status` | Notes                                              |
 | ----------------------------------------------- | ----------- | ------------- | -------------------------------------------------- |
-| `static` + Cloudflare Worker                    | ✓           | ✓             | Worker reads HTML markers, emits 301/410           |
 | `static` + `redirects.format: 'cloudflare'`     | ✓           | ✗             | Cloudflare Pages honors `_redirects` file          |
 | `static` + `redirects.format: 'netlify'`        | ✓           | ✗             | Netlify honors `_redirects` file                   |
 | `static` + `redirects.format: 'json'`           | ✓           | ✗             | Custom integrations consume `redirects.json`       |
 | `static` (no worker, no redirects)              | ✗           | ✗             | Plain-static; falls back to host's natural 404, but `gazetta serve` answers 301/410 itself when it serves the target |
-| `esi`                                           | ✓           | ✓             | Worker is required for ESI assembly                |
-| `dynamic`                                       | ✓           | ✓             | Origin server emits 301/410 directly               |
+| `dynamic`                                       | ✓           | ✓             | ESI assembly by the worker (`cloudflareWorkersDeploy`) or `gazetta serve`, which read the HTML markers and emit 301/410 |
 
 Only a worker or an origin server sends `410 Gone`. Cloudflare Pages can't return 410 from `_redirects`, and Netlify doesn't document it, so the `cloudflare` and `netlify` files have no row for an archived page without an alias, and it answers 404. The `json` file still lists those pages under `gone`, for custom integrations that can send 410.
 
@@ -59,13 +57,13 @@ This four-point pattern is the **capability-gap UX** principle — see `feature-
 For plain-static deployments on hosts that honor a `_redirects` file (Cloudflare Pages, Netlify), opt into the publish-time generation:
 
 ```ts
-import { defineSite, r2Storage, filesystemStorage } from 'gazetta'
+import { defineSite, filesystemStorage } from 'gazetta'
 
 export default defineSite({
   targets: {
     'production-pages': {
       environment: 'production',
-      storage: r2Storage({ /* ... */ }),
+      storage: filesystemStorage({ path: './dist/pages' }),   // upload this folder to the host
       type: 'static',
       siteUrl: 'https://example.com',
       redirects: { format: 'cloudflare' },   // 'cloudflare' | 'netlify' | 'json' | 'none'
@@ -122,8 +120,8 @@ When `redirects.format` is `'none'` (or unset), no file is emitted. Worker-serve
 
 For deployments that can't honor `_redirects` (raw S3 static-website, basic CDN configurations), the gap is structural — there's no mechanism the host can run to emit 301/410. Two paths to close it:
 
-1. **Add a worker** in front of the target. Cloudflare Workers, Deno Deploy, `gazetta serve` all work. Switch to `type: 'dynamic'` (or keep `type: 'static'` and add a `worker:` config block).
-2. **Migrate to a host that honors `_redirects`** — Cloudflare Pages and Netlify both do, with no per-deployment config beyond the file existing at the site root.
+1. **Serve the target with a worker or a server.** Switch to `type: 'dynamic'` with `cloudflareWorkersDeploy` (see [deploy.md](deploy.md)), or serve the target with `gazetta serve`.
+2. **Migrate to a host that honors `_redirects`** — Cloudflare Pages and Netlify both do, with no per-deployment config beyond the file existing at the site root. Gazetta has no deploy adapter for either yet ([#204](https://github.com/gazetta-studio/gazetta-studio/issues/204), [#209](https://github.com/gazetta-studio/gazetta-studio/issues/209), [#210](https://github.com/gazetta-studio/gazetta-studio/issues/210)), so upload the target's folder with the host's own tools.
 
 The capability-gap UX makes the choice visible at config-validation time; you don't need to dig through documentation to discover the limitation.
 
