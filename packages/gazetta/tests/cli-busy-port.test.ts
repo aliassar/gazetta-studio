@@ -7,7 +7,9 @@
  * command is then started on the freed port to confirm a free port starts
  * unchanged.
  *
- * Slow: one held socket plus two spawned CLIs per command.
+ * Slow: one held socket plus two spawned CLIs per command. A last test
+ * checks that `gazetta serve` listens on the `PORT` variable when `-p`
+ * isn't given (#1326).
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -58,14 +60,14 @@ afterEach(async () => {
   }
 })
 
-function spawnCli(args: string[]): { child: ChildProcess; output: () => string } {
+function spawnCli(args: string[], env: Record<string, string> = {}): { child: ChildProcess; output: () => string } {
   let output = ''
   // detached: the CLI gets its own process group, so teardown can signal
   // the whole group. tsx runs the CLI in a descendant node process, and
   // killing only the wrapper leaves that server alive and holding the port.
   const child = spawn(tsxBin, [cliPath, ...args], {
     cwd: projectDir!,
-    env: { ...process.env, CI: 'true' },
+    env: { ...process.env, CI: 'true', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   })
@@ -91,9 +93,9 @@ function runCli(args: string[]): Promise<{ code: number | null; output: string }
 }
 
 /** Start the CLI and resolve once a marker appears in its output. */
-function runCliUntil(args: string[], marker: string): Promise<string> {
+function runCliUntil(args: string[], marker: string, env: Record<string, string> = {}): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    const { child, output } = spawnCli(args)
+    const { child, output } = spawnCli(args, env)
     const timer = setInterval(() => {
       if (output().includes(marker)) {
         clearInterval(timer)
@@ -166,4 +168,18 @@ describe('CLI on a busy port (#1184)', () => {
       expect(started).toContain(`http://localhost:${port}`)
     }, 180000)
   }
+})
+
+describe('gazetta serve and the PORT variable (#1326)', () => {
+  it('listens on PORT when -p is not given, as container platforms expect', async () => {
+    projectDir = tempDir(`port-env-serve-${Date.now()}`)
+    await cp(starterDir, projectDir, { recursive: true })
+    await rm(join(projectDir, 'dist'), { recursive: true, force: true })
+
+    const port = 5100 + Math.floor(Math.random() * 200)
+    const started = await runCliUntil(['serve', 'local'], 'Local', { PORT: String(port) })
+    expect(started).toContain(`http://localhost:${port}`)
+    const res = await fetch(`http://127.0.0.1:${port}/`)
+    expect(res.status).toBeLessThan(500)
+  }, 120000)
 })
