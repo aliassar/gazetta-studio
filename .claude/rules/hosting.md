@@ -200,7 +200,7 @@ many deployment targets beyond what's currently implemented.
 | Platform | Hono adapter | WinterTC | CDN | Free tier | Status |
 |----------|-------------|----------|-----|-----------|--------|
 | **Cloudflare Workers** | `hono/cloudflare-workers` | Yes | Global | 100K req/day | Implemented |
-| **Cloudflare Pages + Functions** | `hono/cloudflare-pages` | Yes | Global | Unlimited static, 100K fn/day | Future — static + functions in one |
+| **Cloudflare Pages + Functions** | `hono/cloudflare-pages` (deprecated, removed in Hono v5) | Yes | Global | Unlimited static, 100K fn/day | Not a forward path: Cloudflare's Pages docs say to start new projects with Workers ([Pages](https://developers.cloudflare.com/pages/), [Hono](https://hono.dev/docs/getting-started/cloudflare-pages); checked 2026-10-24) |
 | **Deno Deploy** | `hono/deno` | Yes | 35+ regions | 1M req/mo | Future |
 | **Vercel Edge Functions** | `hono/vercel` | Yes | Global | 100 GB/mo | Future |
 | **Netlify Edge Functions** | `hono/netlify` | Yes (Deno-based) | Global | 100 GB/mo | Future |
@@ -212,9 +212,9 @@ many deployment targets beyond what's currently implemented.
 | Platform | Hono adapter | Containers | Scale-to-zero | Free tier | Notes |
 |----------|-------------|-----------|---------------|-----------|-------|
 | **Node/Bun (self-hosted)** | `@hono/node-server` / `hono/bun` | N/A | N/A | N/A | Current (`gazetta serve`) |
-| **Fly.io** | Via Node/Bun | Docker | No (min 1 machine) | Pay-as-you-go | Good for always-on servers |
-| **Google Cloud Run** | Via Node/Bun | Docker | Yes | 2M req/mo | Best serverless container option |
-| **Railway** | Via Node/Bun | Docker | No | $5 trial credit | Simple DX, no free tier |
+| **Fly.io** | Via Node/Bun | Docker | Yes (`fly launch` sets `auto_stop_machines = "stop"`, `min_machines_running = 0`; ~2 s cold start) | Trial only; card needed after ([pricing](https://docs.fly.io/about/pricing)) | [Autostop](https://docs.fly.io/launch/autostop-autostart); checked 2026-10-24 |
+| **Google Cloud Run** | Via Node/Bun | Docker | Yes | 2M req/mo | Serverless containers. Gazetta has no GCS storage provider (filesystem, R2, S3, Azure only), so pair it with one of those |
+| **Railway** | Via Node/Bun | Docker | Yes ("Serverless" sleeps after 5–10 min idle; the waking request may get a 502) | See [pricing](https://railway.com/pricing) | [App sleeping](https://docs.railway.com/reference/app-sleeping); `railway.json`/`railway.toml` deprecated ([config as code](https://docs.railway.com/reference/config-as-code)); checked 2026-10-24 |
 | **Render** | Via Node/Bun | Docker | Yes (free spins down) | 512 MB / 0.1 CPU | Free tier spins down after 15 min |
 | **Azure Container Apps** | Via Node/Bun | Docker | Yes | 180K vCPU-sec/mo | Good Azure integration |
 | **AWS Lambda** | `hono/aws-lambda` | Serverless | Yes | 1M req/mo | Cold starts, not ideal for admin |
@@ -226,7 +226,7 @@ many deployment targets beyond what's currently implemented.
 | **GitHub Pages** | Yes | Unlimited (public) | Good for docs, simple sites |
 | **Netlify** | Yes | 100 GB/mo | Popular, good DX |
 | **Vercel** | Yes | 100 GB/mo | Popular, good DX |
-| **Cloudflare Pages** | Yes | Unlimited | Best free tier |
+| **Cloudflare Pages** | Yes | Unlimited | Cloudflare now points new projects to Workers static assets ([Pages](https://developers.cloudflare.com/pages/)) |
 | **Azure Blob static website** | Via Azure CDN | 5 GB storage | Implemented as storage provider |
 | **AWS S3 + CloudFront** | Yes | 1 TB/mo (12 mo trial) | Implemented as storage provider |
 | **Firebase Hosting** | Yes | 10 GB storage | Google ecosystem |
@@ -243,9 +243,9 @@ and custom editor/field bundles (site-specific browser code).
 |----------|-----|---------------|-------------|------|-------|
 | **`gazetta serve` + admin** | Node/Bun process serves SPA + API on one port | Full — filesystem access to editor bundles | Full — Node SSR | Middleware | WordPress model. Simplest. Add behind reverse proxy (Caddy/nginx) for HTTPS |
 | **Docker** | Containerized Node/Bun. Same as above | Full | Full | Middleware | Deploy to Fly.io, Railway, Render, Cloud Run, Azure Container Apps, any VPS |
-| **Fly.io** | Docker container, global edge network | Full | Full | Middleware | Good for always-on admin. ~$2/mo min |
-| **Google Cloud Run** | Docker container, scale-to-zero | Full | Full | IAM or middleware | Best serverless container. Cold start ~1s |
-| **Railway** | Docker container, no scale-to-zero | Full | Full | Middleware | Simple DX. $5/mo min |
+| **Fly.io** | Docker container, global edge network, scale-to-zero by default | Full | Full | Middleware | ~2 s cold start when stopped ([autostop](https://docs.fly.io/launch/autostop-autostart)); set `min_machines_running = 1` for an always-on admin |
+| **Google Cloud Run** | Docker container, scale-to-zero | Full | Full | IAM or middleware | Serverless container. Cold start ~1s. No GCS storage provider: use R2, S3 or Azure |
+| **Railway** | Docker container, optional sleep ("Serverless") | Full | Full | Middleware | Simple DX. A sleeping service's first request may get a 502 ([app sleeping](https://docs.railway.com/reference/app-sleeping)); see [pricing](https://railway.com/pricing) |
 | **Render** | Docker container, free tier spins down | Full | Full | Middleware | Free tier has 15-min spin-down — bad for admin UX |
 
 **Split deployment (SPA separate from API):**
@@ -254,7 +254,7 @@ and custom editor/field bundles (site-specific browser code).
 |----------|----------|---------------|-------|
 | **Vercel/Netlify/CF Pages** (static) | **Serverless function** (same platform) | Pre-bundled — editors built into SPA or served from API | SPA at `admin.mysite.com`, API as serverless. CORS needed if different origins |
 | **Vercel** (static + Edge) | **Vercel Serverless** | Pre-bundled | One platform, two runtimes. Edge for SPA, serverless for API |
-| **Cloudflare Pages** (static + Workers) | **Cloudflare Workers** | Pre-bundled | Pages for SPA, Worker for API. R2 for storage. All Cloudflare |
+| **Cloudflare Workers** (static assets) | **Cloudflare Workers** | Pre-bundled | Workers static assets for the SPA, a Worker for the API, R2 for storage. Cloudflare starts new projects on Workers, not Pages ([Pages](https://developers.cloudflare.com/pages/)) |
 | **Netlify** (static + Edge) | **Netlify Functions** | Pre-bundled | Pages for SPA, Functions for API |
 
 Split deployments require:
