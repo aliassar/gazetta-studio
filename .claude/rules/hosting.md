@@ -213,7 +213,7 @@ many deployment targets beyond what's currently implemented.
 |----------|-------------|-----------|---------------|-----------|-------|
 | **Node/Bun (self-hosted)** | `@hono/node-server` / `hono/bun` | N/A | N/A | N/A | Current (`gazetta serve`) |
 | **Fly.io** | Via Node/Bun | Docker | Yes (`fly launch` sets `auto_stop_machines = "stop"`, `min_machines_running = 0`; ~2 s cold start) | Trial only; card needed after ([pricing](https://docs.fly.io/about/pricing)) | [Autostop](https://docs.fly.io/launch/autostop-autostart); checked 2026-10-24 |
-| **Google Cloud Run** | Via Node/Bun | Docker | Yes | 2M req/mo | Serverless containers. Gazetta has no GCS storage provider (filesystem, R2, S3, Azure only), so pair it with one of those |
+| **Google Cloud Run** | Via Node/Bun | Docker | Yes | 2M req/mo | Serverless containers. Gazetta has no GCS storage provider, so pair it with R2, S3 or Azure; filesystem storage is lost when an instance is replaced |
 | **Railway** | Via Node/Bun | Docker | Yes ("Serverless" sleeps after 5–10 min idle; the waking request may get a 502) | See [pricing](https://railway.com/pricing) | [App sleeping](https://docs.railway.com/reference/app-sleeping); `railway.json`/`railway.toml` deprecated ([config as code](https://docs.railway.com/reference/config-as-code)); checked 2026-10-24 |
 | **Render** | Via Node/Bun | Docker | Yes (free spins down) | 512 MB / 0.1 CPU | Free tier spins down after 15 min |
 | **Azure Container Apps** | Via Node/Bun | Docker | Yes | 180K vCPU-sec/mo | Good Azure integration |
@@ -252,7 +252,7 @@ and custom editor/field bundles (site-specific browser code).
 
 | SPA host | API host | Custom editors | Notes |
 |----------|----------|---------------|-------|
-| **Vercel/Netlify/CF Pages** (static) | **Serverless function** (same platform) | Pre-bundled — editors built into SPA or served from API | SPA at `admin.mysite.com`, API as serverless. CORS needed if different origins |
+| **Vercel/Netlify** (static) | **Serverless function** (same platform) | Pre-bundled — editors built into SPA or served from API | SPA at `admin.mysite.com`, API as serverless. CORS needed if different origins |
 | **Vercel** (static + Edge) | **Vercel Serverless** | Pre-bundled | One platform, two runtimes. Edge for SPA, serverless for API |
 | **Cloudflare Workers** (static assets) | **Cloudflare Workers** | Pre-bundled | Workers static assets for the SPA, a Worker for the API, R2 for storage. Cloudflare starts new projects on Workers, not Pages ([Pages](https://developers.cloudflare.com/pages/)) |
 | **Netlify** (static + Edge) | **Netlify Functions** | Pre-bundled | Pages for SPA, Functions for API |
