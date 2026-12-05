@@ -135,6 +135,8 @@ gazetta serve staging -p 3001     # combine
 gazetta serve --host 127.0.0.1     # listen on loopback only (default: every interface)
 ```
 
+`gazetta serve` and `gazetta admin` take the port from `-p` first, then the `PORT` environment variable, then 3000. Container platforms set `PORT` and send traffic only to it (Cloud Run uses 8080, Render 10000), so a container running `gazetta serve` without `-p` listens where the platform expects. A `PORT` that isn't a whole number from 1 to 65535 stops the command with a message. `gazetta dev` ignores `PORT`.
+
 `gazetta dev` listens on `127.0.0.1` by default, and so does `gazetta admin` until `admin.auth` is configured ([auth.md](auth.md)); with auth, `gazetta admin` listens on every interface so a proxy or load balancer can reach it. `--host` overrides any of them.
 
 ## Cache headers

@@ -43,7 +43,7 @@ npx gazetta publish production sites/main
 
 ## Ports and addresses
 
-`dev`, `serve` and `admin` listen on port 3000. Change it with `--port <n>` or `-p <n>`. If the port is taken, the command says so and exits 1.
+`dev`, `serve` and `admin` listen on port 3000. Change it with `--port <n>` or `-p <n>`. Without `-p`, `serve` and `admin` use the `PORT` environment variable when it's set, as container platforms do; `dev` ignores it. If the port is taken, the command says so and exits 1.
 
 | Command | Listens on by default |
 |---|---|

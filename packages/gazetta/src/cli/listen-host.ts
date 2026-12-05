@@ -25,6 +25,31 @@ export function resolveListenHost(command: ServerCommand, hostFlag?: string, aut
   return '127.0.0.1'
 }
 
+export const DEFAULT_PORT = 3000
+
+/**
+ * The port to listen on (#1326): `-p`/`--port` first, then `PORT` for
+ * `serve` and `admin`, then 3000. Container platforms set `PORT` and only
+ * route traffic to it (Cloud Run 8080, Render 10000). `gazetta dev` ignores
+ * `PORT`: it's a development server, and a `PORT` left in a shell would move it.
+ * Throws when `PORT` is set but isn't a whole number from 1 to 65535.
+ */
+export function resolveListenPort(
+  command: ServerCommand,
+  portFlag: number | undefined,
+  env: Record<string, string | undefined> = process.env,
+): number {
+  if (portFlag !== undefined) return portFlag
+  if (command === 'dev') return DEFAULT_PORT
+  const raw = env.PORT
+  if (raw === undefined || raw === '') return DEFAULT_PORT
+  const port = /^\d+$/.test(raw) ? Number(raw) : Number.NaN
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`PORT must be a whole number from 1 to 65535, got "${raw}". Set PORT or pass \`-p <port>\`.`)
+  }
+  return port
+}
+
 /** Read `admin.auth.trust` from a site manifest's untyped auth block. */
 export function authTrustOf(authBlock: unknown): string {
   const trust = (authBlock as { trust?: unknown } | undefined)?.trust

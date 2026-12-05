@@ -105,7 +105,7 @@ railway up           # Railway
 render deploys create <service-id>   # Render
 ```
 
-The Dockerfile's entrypoint is `gazetta serve`; [self-hosted.md](self-hosted.md#docker) has one to start from. The running container reads from `target.storage` at request time, just like a worker does. Your CI runs `npx gazetta publish` to write content, and the platform CLI to push the container image.
+The Dockerfile's entrypoint is `gazetta serve`, which listens on the `PORT` variable these platforms set when no `-p` is given; [self-hosted.md](self-hosted.md#docker) has one to start from. The running container reads from `target.storage` at request time, just like a worker does. Your CI runs `npx gazetta publish` to write content, and the platform CLI to push the container image.
 
 Per-platform Dockerfile + CI recipes are filed as [#213](https://github.com/gazetta-studio/gazetta-studio/issues/213).
 

@@ -29,7 +29,7 @@ import {
   withClaudeImport,
 } from './agents-section.js'
 import { describeAgentsUpdate, findGazettaProject, updateAgents } from './agents-update.js'
-import { authTrustOf, exitOnListenError, resolveListenHost, SERVER_COMMANDS } from './listen-host.js'
+import { authTrustOf, exitOnListenError, resolveListenHost, resolveListenPort, SERVER_COMMANDS } from './listen-host.js'
 import { devNotFound } from './dev-not-found.js'
 import { isInside } from './is-inside.js'
 import { isArchived } from '../archive-helpers.js'
@@ -285,7 +285,7 @@ function printHelp() {
     gazetta help                    Show this help message
 
   Options:
-    --port, -p <port>               Server port (default: 3000)
+    --port, -p <port>               Server port (default: PORT for serve and admin, else 3000)
     --host <address>                Address to listen on (dev, and admin without auth: 127.0.0.1; otherwise all interfaces)
     --force, -f                     Publish all items (skip unchanged check)
     --yes, -y                       Skip confirmation prompt (required in CI
@@ -2478,12 +2478,21 @@ async function main() {
     return
   }
 
+  const listenPort = (cmd: 'dev' | 'admin' | 'serve', flag: number | undefined): number => {
+    try {
+      return resolveListenPort(cmd, flag)
+    } catch (err) {
+      console.error(`\n  ${(err as Error).message}\n`)
+      process.exit(1)
+    }
+  }
+
   switch (command) {
     case 'publish':
       await runPublish(siteDir, targetName, { force: parsed.force })
       break
     case 'serve':
-      await runServe(siteDir, parsed.port ?? 3000, targetName, parsed.host)
+      await runServe(siteDir, listenPort('serve', parsed.port), targetName, parsed.host)
       break
     case 'deploy':
       await runDeploy(siteDir, targetName)
@@ -2492,10 +2501,10 @@ async function main() {
       await runValidate(siteDir, args.slice(1))
       break
     case 'dev':
-      await runDev(siteDir, parsed.port ?? 3000, parsed.host)
+      await runDev(siteDir, listenPort('dev', parsed.port), parsed.host)
       break
     case 'admin':
-      await runAdmin(siteDir, parsed.port ?? 3000, parsed.host)
+      await runAdmin(siteDir, listenPort('admin', parsed.port), parsed.host)
       break
     case 'translate': {
       const itemArg = args[1]
