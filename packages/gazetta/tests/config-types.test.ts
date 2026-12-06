@@ -16,6 +16,7 @@ import { memoryCache } from '../src/cache/factories.js'
 import { defineSite, defineGazetta } from '../src/config/define.js'
 import { filesystemStorage } from '../src/providers/factories.js'
 import { SiteConfigSchema, GazettaConfigSchema } from '../src/config/schemas.js'
+import { cloudflareAdapter } from '../src/transforms/factories.js'
 import { ConfigError, ConfigValidationError, ConfigEvaluationError, ConfigLayoutError } from '../src/config/errors.js'
 
 describe('defineSite identity function', () => {
@@ -72,6 +73,28 @@ describe('defineGazetta identity function', () => {
 })
 
 describe('SiteConfigSchema validation', () => {
+  // #1332: Cloudflare composes CDN URLs from an absolute origin.
+  it('rejects a Cloudflare transforms target without siteUrl, naming the target', () => {
+    const result = SiteConfigSchema.safeParse({
+      name: 'main',
+      targets: { production: { transforms: cloudflareAdapter({ zone: 'cdn.example.com' }) } },
+    })
+    expect(result.success).toBe(false)
+    const issue = result.error!.issues[0]!
+    expect(issue.path).toEqual(['targets', 'production', 'siteUrl'])
+    expect(issue.message).toContain('`production`')
+  })
+
+  it('accepts a Cloudflare transforms target with siteUrl', () => {
+    const result = SiteConfigSchema.safeParse({
+      name: 'main',
+      targets: {
+        production: { siteUrl: 'https://cdn.example.com', transforms: cloudflareAdapter({ zone: 'cdn.example.com' }) },
+      },
+    })
+    expect(result.success).toBe(true)
+  })
+
   it('accepts minimal valid config', () => {
     const result = SiteConfigSchema.safeParse({ name: 'main' })
     expect(result.success).toBe(true)

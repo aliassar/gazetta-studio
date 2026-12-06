@@ -17,6 +17,7 @@ import type { ResolvedLocales } from '../src/locale.js'
 import type { ResolvedThemes } from '../src/themes.js'
 import { type AssetResolveContext, resolveAssetRefs } from '../src/assets/resolve.js'
 import type { AssetManifest } from '../src/schema/types.js'
+import { cloudflareAdapter } from '../src/transforms/factories.js'
 import { memoryStorage as sharedMemoryStorage } from './_helpers/memory-storage.js'
 
 function memoryStorage(files: Record<string, string>): StorageProvider {
@@ -277,27 +278,26 @@ describe('font enumerates supported (locale, theme) cells', () => {
   })
 })
 
-describe('siteUrl prefix', () => {
-  it('builds absolute URLs when siteUrl is set', async () => {
+describe('siteUrl and the transform adapter (#1332)', () => {
+  it('keeps root-relative URLs with the default sharp adapter', async () => {
     const storage = memoryStorage({ 'assets/hero.asset.json': JSON.stringify(validHero) })
-    const ctx: AssetResolveContext = {
-      storage,
-      assetsRoot: 'assets',
-      siteUrl: 'https://cdn.example.com',
-    }
+    const ctx: AssetResolveContext = { storage, assetsRoot: 'assets', siteUrl: 'https://cdn.example.com/' }
     const out = (await resolveAssetRefs({ pic: { _asset: 'hero' } }, ctx)) as Record<string, unknown>
-    expect((out.pic as { url: string }).url).toBe('https://cdn.example.com/assets/hero-a3b2c1d4.jpg')
+    expect((out.pic as { url: string }).url).toBe('/assets/hero-a3b2c1d4.jpg')
   })
 
-  it('strips trailing slash from siteUrl', async () => {
+  it('passes siteUrl to an adapter that needs an absolute origin', async () => {
     const storage = memoryStorage({ 'assets/hero.asset.json': JSON.stringify(validHero) })
     const ctx: AssetResolveContext = {
       storage,
       assetsRoot: 'assets',
       siteUrl: 'https://cdn.example.com/',
+      transformAdapter: cloudflareAdapter({ zone: 'cdn.example.com' }),
     }
     const out = (await resolveAssetRefs({ pic: { _asset: 'hero' } }, ctx)) as Record<string, unknown>
-    expect((out.pic as { url: string }).url).toBe('https://cdn.example.com/assets/hero-a3b2c1d4.jpg')
+    expect((out.pic as { url: string }).url).toBe(
+      'https://cdn.example.com/cdn-cgi/image/format=auto/https://cdn.example.com/assets/hero-a3b2c1d4.jpg',
+    )
   })
 })
 

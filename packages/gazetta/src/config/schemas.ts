@@ -154,6 +154,20 @@ export const SiteConfigSchema = z
       .optional(),
   })
   .strict()
+  .superRefine((config, ctx) => {
+    for (const [name, target] of Object.entries(config.targets ?? {})) {
+      const transforms = target.transforms as { name?: unknown } | undefined
+      if (transforms?.name === 'cloudflare' && !target.siteUrl) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['targets', name, 'siteUrl'],
+          message:
+            `\`${name}\` uses the Cloudflare transform adapter, which needs \`siteUrl\`: ` +
+            `the absolute origin Cloudflare fetches asset bytes from.`,
+        })
+      }
+    }
+  })
 
 /**
  * Project-level Gazetta config — `gazetta.config.ts` at project root.

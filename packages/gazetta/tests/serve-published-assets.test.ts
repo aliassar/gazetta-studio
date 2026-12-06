@@ -14,6 +14,7 @@ import { Hono } from 'hono'
 import { createServer } from '../src/serve.js'
 import { createWorker } from '../src/workers/cloudflare-r2.js'
 import { assetServeRoutes } from '../src/assets/serve-route.js'
+import { cloudflareAdapter } from '../src/transforms/factories.js'
 import { memoryStorage, type MemoryStorage } from './_helpers/memory-storage.js'
 
 const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3, 4, 5])
@@ -43,6 +44,16 @@ describe('ESI gazetta serve (createServer)', () => {
     expect(res.headers.get('etag')).toBe('"a3b2c1d4"')
     expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
     expect(Buffer.from(await res.arrayBuffer()).equals(Buffer.from(JPEG_BYTES))).toBe(true)
+  })
+
+  // #1332: the target's transforms adapter decides the cache headers.
+  it("applies the target's transforms cache policy", async () => {
+    const res = await createServer({
+      storage: seededStorage(),
+      transforms: cloudflareAdapter({ zone: 'cdn.example.com' }),
+    }).request('/assets/hero-a3b2c1d4.jpg')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('vary')).toBe('Accept')
   })
 
   it('answers 304 when If-None-Match matches the hash ETag', async () => {

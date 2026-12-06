@@ -355,19 +355,25 @@ export default defineSite({
   targets: {
     production: {
       storage: r2Storage({ /* ... */ }),
-      siteUrl: 'https://cdn.example.com/',   // optional; default is root-relative
+      siteUrl: 'https://example.com/',
     },
   },
 })
 ```
 
-Resolver constructs URLs: `{siteUrl}assets/{name}-{hash}.{ext}`. Default (no `siteUrl`) → root-relative `/assets/...` — portable across domains.
+Asset URLs are root-relative (`/assets/{name}-{hash}.{ext}`), whatever `siteUrl` says, so a copy of a site on another host (staging) loads its own images, never production's. They become absolute only where the target's transform adapter needs it: the Cloudflare adapter builds its origin URL from `siteUrl`, so a target using it must set `siteUrl` (config load fails otherwise, naming the target).
 
-**Note:** `siteUrl` already exists on `TargetConfig` (used for SEO canonical URLs). The resolver reuses it rather than introducing a second URL-base field.
+Decided: maintainer, 2026-10-24 (#1332)
+
+| Rejected | Why |
+|---|---|
+| The resolver builds `{siteUrl}assets/…` whenever `siteUrl` is set | A staging copy publishing with production's `siteUrl`, or any target whose `siteUrl` is its canonical host, would load images from that host instead of its own storage |
+
+**Note:** `siteUrl` already exists on `TargetConfig` (used for SEO canonical URLs). The Cloudflare adapter reuses it for its origin URL rather than introducing a second URL-base field.
 
 ### Transform adapters (per-target delivery strategy)
 
-Every target has a transform adapter — `sharp` by default, swappable via `target.transforms.adapter`. The adapter owns three coupled concerns: URL composition, srcset semantics, and cache policy. Co-locating them on one interface (rather than scattering URL construction in the resolver and cache headers in the serve-route) means future adapters with non-trivial delivery (signed URLs, format negotiation, server-side proxying) plug in without leaking knowledge across modules.
+Every target has a transform adapter — `sharp` by default, swappable via `target.transforms`. The adapter owns three coupled concerns: URL composition, srcset semantics, and cache policy. Publish renders with it (static and ESI), and every route that serves `/assets/*` (`gazetta dev`, `gazetta serve`) takes its cache headers from it. Co-locating them on one interface (rather than scattering URL construction in the resolver and cache headers in the serve-route) means future adapters with non-trivial delivery (signed URLs, format negotiation, server-side proxying) plug in without leaking knowledge across modules.
 
 ```ts
 import { defineSite, filesystemStorage, r2Storage, sharpAdapter, cloudflareAdapter } from 'gazetta'
@@ -403,8 +409,6 @@ interface TransformAdapter {
   srcset(input: AssetUrlInput): string | null
   /** Cache-Control + optional Vary for bytes this adapter produced. */
   cachePolicy(input: AssetUrlInput): CachePolicy
-  /** Optional — adapters that mediate delivery server-side mount their own routes. */
-  mountRoutes?(app: Hono): void
 }
 
 interface AssetUrlInput {
@@ -412,7 +416,7 @@ interface AssetUrlInput {
   hash: string
   ext: string
   selector: Selector | null      // locale + theme override identifier
-  siteUrl?: string
+  siteUrl?: string               // the target's siteUrl; sharp ignores it
   variants: readonly AssetVariant[]
   width: number | null
   height: number | null
@@ -430,16 +434,16 @@ The adapter is **required** in the resolver context (defaulting to `sharpAdapter
 
 | Adapter | Primary URL | srcset | Cache policy | Notes |
 |---|---|---|---|---|
-| `sharp` (default) | `/assets/hero-{hash}.jpg` (origin) | from manifest's pre-generated variants | `public, max-age=31536000, immutable` | Hash-in-path is content-addressed; new bytes = new URL. |
-| `cloudflare` | `https://{zone}/cdn-cgi/image/format=auto/{originUrl}` for raster images (JPEG, PNG, GIF); the origin URL for audio, documents, fonts and SVG | width-ladder via `/cdn-cgi/image/format=auto,width={w}/...` for raster images, animated GIFs included (Cloudflare keeps the frames); `null` otherwise | same, no `Vary` | `format=auto` returns AVIF/WebP/JPEG per browser; Cloudflare caches the transformed images itself, and the origin bytes the policy applies to don't vary by `Accept`. Skips ladder widths above source width. |
+| `sharp` (default) | `/assets/hero-{hash}.jpg` (origin, root-relative even with `siteUrl`) | from manifest's pre-generated variants | `public, max-age=31536000, immutable` | Hash-in-path is content-addressed; new bytes = new URL. |
+| `cloudflare` | `https://{zone}/cdn-cgi/image/format=auto/{originUrl}` for raster images (JPEG, PNG, GIF), where `{originUrl}` is `{siteUrl}/assets/…` (`siteUrl` required); the origin URL for audio, documents, fonts and SVG | width-ladder via `/cdn-cgi/image/format=auto,width={w}/...` for raster images, animated GIFs included (Cloudflare keeps the frames); `null` otherwise | same, no `Vary` | `format=auto` returns AVIF/WebP/JPEG per browser; Cloudflare caches the transformed images itself, and the origin bytes the policy applies to don't vary by `Accept`. Skips ladder widths above source width. |
 
 The cloudflare adapter sends only raster images through `/cdn-cgi/image/`, keeps the srcset for animated GIFs, and sets no `Vary`. Decided: maintainer, 2026-10-24 (#1335)
 
-**Future adapters** plug into the same factory (`buildTransformAdapter` in `transforms/index.ts`):
+**Future adapters** are factories operators call at `target.transforms`, like the shipped two. A proxy adapter that serves bytes through our origin (imgproxy) adds a route hook to the interface when it ships; there is none today, since no adapter needs one (team rule 18). Switching a target's adapter changes no publish hash, so run `gazetta publish <target> --force` once afterwards to re-render its pages.
 
 | Adapter | Status | URL shape |
 |---|---|---|
-| `imgproxy` | v1.5 — validates HMAC-signed URL contract via `mountRoutes` | `https://proxy.example.com/{sig}/rs:fill:800:0/plain/{originUrl}@webp` |
+| `imgproxy` | v1.5 — validates HMAC-signed URL contract (adds the route hook) | `https://proxy.example.com/{sig}/rs:fill:800:0/plain/{originUrl}@webp` |
 | `cloudinary` | community-contributed | `https://res.cloudinary.com/{cloud}/image/fetch/w_800,f_auto/{originUrl}` |
 | `imgix` | community-contributed | `https://{source}.imgix.net/assets/{path}?w=800&auto=format` |
 
@@ -659,7 +663,7 @@ fontAsset({
 - **Size > 0** required, and `≤ target.assets.maxBytes` (default 50 MB). Per-target config — sites with raw-photo workflows on self-hosted storage can raise to 500 MB; sites on Cloudflare Workers Free tier should cap below 100 MB to fit the worker body limit. Enforced after the bytes are received, against the actual sniffed size, not the client-supplied `Content-Length`.
 - **Name validation** (see Storage → Name rules)
 - **SVG sanitization** — strip `<script>`, event handlers (`onclick`, `onload`, etc.), `<foreignObject>`, and **all** external `xlink:href`/`href` references (tracking pixels are a privacy leak even when sanitized). Via DOMPurify SVG profile (`USE_PROFILES: { svg: true }`). Run on upload; store sanitized bytes. Hash is computed on sanitized output. Warn at upload when embedded base64 images exceed **100 KB**; reject over **1 MB** (bloat heuristic; tunable via site config).
-- **SVG origin isolation (strongly recommended for production)** — serve user-uploaded content from a different subdomain than the admin origin. GitHub serves all user-uploaded content from `*.githubusercontent.com` (separate from github.com) — defense in depth even if sanitization has a gap. Configure via `TargetConfig.assetsUrl` / `siteUrl` to point at a subdomain distinct from the admin. Sanitization + origin isolation together give belt-and-suspenders SVG security.
+- **SVG origin isolation (strongly recommended for production)** — serve user-uploaded content from a different subdomain than the admin origin. GitHub serves all user-uploaded content from `*.githubusercontent.com` (separate from github.com) — defense in depth even if sanitization has a gap. Asset URLs are root-relative (decided 2026-10-24, #1332), so the site's own host serves them: serve the site from a host distinct from the admin, or use a CDN adapter whose zone is (a future `assetsUrl` override could point plain origin URLs at another subdomain). Sanitization + origin isolation together give belt-and-suspenders SVG security.
 - **EXIF handling** — apply orientation to bytes via sharp's `.rotate()` (auto-orient), then output. sharp's default output strips all metadata; explicitly `keepIccProfile()` to preserve color profile. GPS and device-info EXIF are removed by the default strip.
 - **HEIC transcode** — `image/heic` → `image/jpeg` at upload (most browsers can't display HEIC). IANA distinguishes `image/heic`, `image/heic-sequence`, `image/heif`, `image/heif-sequence` — HEIC and HEIF are distinct formats, not synonyms. Transcode all four to JPEG with the same rule. Note: sharp's prebuilt binary does not include HEIC/HEIF support; requires a globally-installed libvips with libheif. Treat HEIC/HEIF as deployment-dependent capabilities — reject uploads with a clear error when libheif is unavailable.
 

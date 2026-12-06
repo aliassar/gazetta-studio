@@ -1,15 +1,17 @@
 /**
  * TransformAdapter — delivery strategy for asset bytes.
  *
- * Per Q8 lock, an adapter owns three coupled concerns:
+ * An adapter owns two coupled concerns:
  *   1. URL composition for the primary asset URL and srcset (where
  *      different from the origin's pre-generated ladder)
  *   2. Cache policy for the URLs it produces (since cache semantics
  *      depend on whether bytes are origin-served vs CDN-served)
- *   3. Optional server-side route mounting for adapters that mediate
- *      delivery (e.g. proxy adapters that route through our origin)
  *
- * # Why all three on one interface
+ * A proxy adapter that mediates delivery through our origin (imgproxy)
+ * would also need server-side routes; that hook is added with the first
+ * * such adapter.
+ *
+ * # Why both on one interface
  *
  * URL + cache + delivery are coupled. The hardcoded
  * `Cache-Control: immutable` in the serve-route was correct for the
@@ -18,14 +20,6 @@
  * own cache (cloudflare). Co-locating the policy with the URL builder
  * keeps the contract honest.
  *
- * # Why mountRoutes is optional
- *
- * Origin-passthrough (sharp) and CDN adapters (cloudflare) don't need
- * server-side routes — the existing `assets/serve-route.ts` handles
- * origin bytes; the CDN handles its own. Future proxy adapters
- * (imgproxy, signed-URL workers) would implement `mountRoutes` to
- * add their own handlers.
- *
  * # Why required (not optional) in the resolver context
  *
  * Adapter is always present. Resolver code paths don't branch on
@@ -33,7 +27,6 @@
  * (defaulting to `sharpAdapter`), and every URL goes through it.
  * Eliminates the conditional URL construction throughout the resolver.
  */
-import type { Hono } from 'hono'
 import type { Selector } from '../schema/dimensions.js'
 import type { AssetVariant } from '../schema/types.js'
 
@@ -109,13 +102,4 @@ export interface TransformAdapter {
    * upstream adapters.
    */
   cachePolicy(input: AssetUrlInput): CachePolicy
-
-  /**
-   * Mount adapter-specific server-side routes. Called once per app
-   * construction by the bootstrap. Origin-passthrough adapters
-   * (sharp) and pure CDN adapters (cloudflare) leave this undefined;
-   * mediating adapters (future imgproxy, signed URL workers)
-   * implement it.
-   */
-  mountRoutes?(app: Hono): void
 }

@@ -96,7 +96,7 @@ describe('embedded asset resolution (via walker)', () => {
     expect(resolved.duration).toBeNull()
   })
 
-  it('uses siteUrl when provided', async () => {
+  it('keeps sharp URLs root-relative when siteUrl is set', async () => {
     const ctx: AssetResolveContext = {
       ...(await makeCtx()),
       siteUrl: 'https://cdn.example.com',
@@ -104,7 +104,7 @@ describe('embedded asset resolution (via walker)', () => {
     await seedManifest(ctx, sampleManifest())
 
     const resolved = await resolveOne({ _asset: 'hero' }, ctx)
-    expect(resolved.url).toBe('https://cdn.example.com/assets/hero-a3b2c1d4.jpg')
+    expect(resolved.url).toBe('/assets/hero-a3b2c1d4.jpg')
   })
 
   it('prefers per-reference alt over manifest alt', async () => {
@@ -177,7 +177,7 @@ describe('embedded asset resolution (via walker)', () => {
     )
   })
 
-  it('srcset uses siteUrl when provided', async () => {
+  it('keeps the sharp srcset root-relative when siteUrl is set', async () => {
     const ctx: AssetResolveContext = {
       ...(await makeCtx()),
       siteUrl: 'https://cdn.example.com',
@@ -190,7 +190,7 @@ describe('embedded asset resolution (via walker)', () => {
     )
 
     const resolved = await resolveOne({ _asset: 'hero' }, ctx)
-    expect(resolved.srcset).toBe('https://cdn.example.com/assets/hero-a3b2c1d4-400w.jpg 400w')
+    expect(resolved.srcset).toBe('/assets/hero-a3b2c1d4-400w.jpg 400w')
   })
 
   it('srcset is null when variants is empty', async () => {

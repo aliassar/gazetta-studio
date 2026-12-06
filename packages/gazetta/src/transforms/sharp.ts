@@ -4,7 +4,9 @@
  * Bytes are served from the target's storage via `assets/serve-route.ts`.
  * Variants are pre-generated at upload by sharp (see `assets/variants.ts`)
  * and listed in the manifest's `variants` array. Both URLs and srcset
- * descriptors point at origin paths — the CDN, if any, caches as-is.
+ * descriptors are root-relative (`/assets/…`) and ignore `siteUrl`, so a
+ * copy of a site on another host (staging) loads its own images, never
+ * the production host's.
  *
  * Cache policy: `public, max-age=31536000, immutable`. Safe because
  * hash-in-path is content-addressed — new bytes mean a new URL, so
@@ -26,7 +28,7 @@ const IMMUTABLE_CACHE: CachePolicy = {
 export interface SharpAdapterOptions {
   // Reserved for future use. The sharp adapter currently has no operator
   // knobs — variant ladder lives on the manifest, cache policy is fixed,
-  // origin URL composition uses the resolver's siteUrl. Keeping the
+  // URLs are root-relative. Keeping the
   // signature `(opts?)` matches the Path X factory shape and leaves room
   // for future fields without a breaking change.
 }
@@ -44,14 +46,13 @@ export function createSharpAdapter(_opts: SharpAdapterOptions = {}): TransformAd
         name: input.name,
         hash: input.hash,
         ext: input.ext,
-        siteUrl: input.siteUrl,
         selector: input.selector,
       })
     },
 
     srcset(input: AssetUrlInput): string | null {
       if (input.variants.length === 0) return null
-      return buildSrcset(input.variants, input.siteUrl)
+      return buildSrcset(input.variants)
     },
 
     cachePolicy(_input: AssetUrlInput): CachePolicy {

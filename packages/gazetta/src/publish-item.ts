@@ -235,6 +235,8 @@ export interface PublishTarget {
   readonly seo?: import('./seo.js').SeoContext
   /** Optional target-level cache config (browser / edge TTL); page-level overrides win in renderer. */
   readonly cache?: CacheConfig
+  /** The target's transform adapter and siteUrl for asset URLs; sharp when absent. */
+  readonly assets?: import('./transforms/delivery.js').AssetDelivery
   /**
    * Whether step 10b writes the item's dependency edges and forward
    * record. False on a public target until those folders are safe there
@@ -377,14 +379,14 @@ export async function publishItemCore(input: PublishItemInput): Promise<PublishI
       // because isArchived(item) was true.
       output = renderArchiveMarker(item, locale)
     } else if (mode === 'page-rendered') {
-      const ctx: PageRenderContext = { site, locale, seo: target.seo, targetCache: target.cache }
+      const ctx: PageRenderContext = { site, locale, seo: target.seo, targetCache: target.cache, assets: target.assets }
       output = await renderPageWithEsi(name, ctx)
     } else if (mode === 'page-static') {
-      const ctx: PageRenderContext = { site, locale, seo: target.seo, targetCache: target.cache }
+      const ctx: PageRenderContext = { site, locale, seo: target.seo, targetCache: target.cache, assets: target.assets }
       output = await renderPageStatic(name, ctx)
     } else {
       // fragment-rendered
-      const ctx: FragmentRenderContext = { site, locale }
+      const ctx: FragmentRenderContext = { site, locale, assets: target.assets }
       output = await renderFragmentRendered(name, ctx)
     }
   } catch (err) {

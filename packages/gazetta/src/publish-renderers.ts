@@ -34,6 +34,7 @@ import { archiveMarker } from './runtime/archive-marker.js'
 import { appendFragmentMarker, insertPageMarker } from './runtime/published-marker.js'
 import { escapeAttr, resolveSeoTags, type SeoContext } from './seo.js'
 import type { Site } from './site-loader.js'
+import type { AssetDelivery } from './transforms/delivery.js'
 import type { CacheConfig, PageManifest } from './types.js'
 
 /**
@@ -86,12 +87,15 @@ export interface PageRenderContext {
   readonly seo?: SeoContext
   /** Target-level cache config (browser / edge TTL); page-level overrides win in renderer. */
   readonly targetCache?: CacheConfig
+  /** The target's transform adapter and siteUrl for asset URLs; sharp when absent. */
+  readonly assets?: AssetDelivery
 }
 
 /** Fragment render context — same shape minus page-only fields. */
 export interface FragmentRenderContext {
   readonly site: Site
   readonly locale?: string
+  readonly assets?: AssetDelivery
 }
 
 /** 8-char MD5 prefix per the existing `.{8hex}.hash` sidecar convention. */
@@ -131,7 +135,7 @@ export async function renderPageWithEsi(pageName: string, ctx: PageRenderContext
   }
 
   const localePage = pageForLocale(pageName, page, ctx)
-  const resolved = await resolvePage(pageName, ctx.site, ctx.locale)
+  const resolved = await resolvePage(pageName, ctx.site, ctx.locale, undefined, ctx.assets)
 
   // Render each child — fragments become ESI placeholders, local components baked in
   const bodyParts: string[] = []
@@ -255,7 +259,7 @@ export async function renderPageStatic(pageName: string, ctx: PageRenderContext)
   }
 
   const localePage = pageForLocale(pageName, page, ctx)
-  const resolved = await resolvePage(pageName, ctx.site, ctx.locale)
+  const resolved = await resolvePage(pageName, ctx.site, ctx.locale, undefined, ctx.assets)
   const indexHtml = insertPageMarker(
     await renderPage(resolved, {
       metadata: localePage.metadata,
@@ -283,7 +287,7 @@ export async function renderFragmentRendered(fragmentName: string, ctx: Fragment
   const fragment = ctx.site.fragments.get(fragmentName)
   if (!fragment) throw new Error(`Fragment "${fragmentName}" not found`)
 
-  const resolved = await resolveFragment(fragmentName, ctx.site, ctx.locale)
+  const resolved = await resolveFragment(fragmentName, ctx.site, ctx.locale, undefined, ctx.assets)
   const rendered = await renderComponent(resolved)
 
   const fragDir = `fragments/${fragmentName}`

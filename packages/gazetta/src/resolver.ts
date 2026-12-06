@@ -12,6 +12,7 @@ import type { Site } from './site-loader.js'
 import { resolveLocaleFallback, resolveSiteLocales, type ResolvedLocales } from './locale.js'
 import { resolveSiteThemes, type ResolvedThemes } from './themes.js'
 import { resolveFragmentArchiveAlias } from './archive-helpers.js'
+import type { AssetDelivery } from './transforms/delivery.js'
 
 /**
  * Build the asset-resolve context from the site being rendered. Shared
@@ -26,6 +27,7 @@ function assetContext(
   theme: string | undefined,
   resolvedLocales: ResolvedLocales | null,
   resolvedThemes: ResolvedThemes | null,
+  assetDelivery: AssetDelivery | undefined,
 ): AssetResolveContext {
   return {
     storage: site.storage,
@@ -34,6 +36,8 @@ function assetContext(
     theme,
     locales: resolvedLocales,
     themes: resolvedThemes,
+    transformAdapter: assetDelivery?.transformAdapter,
+    siteUrl: assetDelivery?.siteUrl,
   }
 }
 
@@ -46,12 +50,25 @@ export async function processAndResolve(
   schema: unknown,
   templateName: string,
   site: Site,
-  ctx: { locale?: string; theme?: string; resolvedLocales?: ResolvedLocales; resolvedThemes?: ResolvedThemes | null },
+  ctx: {
+    locale?: string
+    theme?: string
+    resolvedLocales?: ResolvedLocales
+    resolvedThemes?: ResolvedThemes | null
+    assetDelivery?: AssetDelivery
+  },
 ): Promise<Record<string, unknown> | undefined> {
   const processed = processContent(content, schema, templateName)
   return resolveAssetRefs(
     processed,
-    assetContext(site, ctx.locale, ctx.theme, ctx.resolvedLocales ?? null, ctx.resolvedThemes ?? null),
+    assetContext(
+      site,
+      ctx.locale,
+      ctx.theme,
+      ctx.resolvedLocales ?? null,
+      ctx.resolvedThemes ?? null,
+      ctx.assetDelivery,
+    ),
   )
 }
 
@@ -73,6 +90,8 @@ interface ResolveContext {
   resolvedLocales?: ResolvedLocales
   /** Resolved site themes — needed for font variant enumeration. */
   resolvedThemes?: ResolvedThemes | null
+  /** The target's transform adapter and siteUrl; the sharp adapter when absent. */
+  assetDelivery?: AssetDelivery
 }
 
 export async function resolveComponent(entry: ComponentEntry, ctx: ResolveContext): Promise<ResolvedComponent> {
@@ -225,6 +244,7 @@ export async function resolveFragment(
   site: Site,
   locale?: string,
   theme?: string,
+  assetDelivery?: AssetDelivery,
 ): Promise<ResolvedComponent> {
   // Always resolve site-level config — even when no active locale/theme
   // is set, the asset resolver may need it (font enumeration walks the
@@ -263,6 +283,7 @@ export async function resolveFragment(
     theme,
     resolvedLocales,
     resolvedThemes,
+    assetDelivery,
   }
 
   const loaded = await loadTemplate(site.storage, templatesDir, fragment.template)
@@ -289,6 +310,7 @@ export async function resolvePage(
   site: Site,
   locale?: string,
   theme?: string,
+  assetDelivery?: AssetDelivery,
 ): Promise<ResolvedComponent> {
   const defaultPage = site.pages.get(pageName)
   if (!defaultPage) {
@@ -315,6 +337,7 @@ export async function resolvePage(
     theme,
     resolvedLocales,
     resolvedThemes,
+    assetDelivery,
   }
 
   // Archived pages (per design-soft-delete.md) are intercepted before

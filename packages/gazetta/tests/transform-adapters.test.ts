@@ -41,10 +41,15 @@ describe('sharpAdapter (operator-facing factory)', () => {
     expect(adapter.primaryUrl(baseInput)).toBe('/assets/hero-a3b2c1d4.jpg')
   })
 
-  it('respects siteUrl for absolute URLs', () => {
-    expect(adapter.primaryUrl({ ...baseInput, siteUrl: 'https://cdn.example.com' })).toBe(
-      'https://cdn.example.com/assets/hero-a3b2c1d4.jpg',
-    )
+  // A staging copy of a site must load its own images, not the host in siteUrl (#1332).
+  it('stays root-relative when siteUrl is set', () => {
+    const input = {
+      ...baseInput,
+      siteUrl: 'https://cdn.example.com',
+      variants: [{ width: 400, path: 'hero-a3b2c1d4-400w.jpg', size: 1 }],
+    }
+    expect(adapter.primaryUrl(input)).toBe('/assets/hero-a3b2c1d4.jpg')
+    expect(adapter.srcset(input)).toBe('/assets/hero-a3b2c1d4-400w.jpg 400w')
   })
 
   it('builds primary URL with selector suffix', () => {

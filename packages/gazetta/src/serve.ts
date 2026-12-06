@@ -18,6 +18,8 @@ import type { SiteManifest, StorageProvider, TargetConfig, TargetType } from './
 import { assembleEsi, parseCacheComment } from './assemble.js'
 import { isPublicSitePath } from './public-site-path.js'
 import { assetServeRoutes } from './assets/serve-route.js'
+import type { TransformAdapter } from './transforms/adapter.js'
+import { defaultSharpAdapter } from './transforms/sharp.js'
 import { assetMimeForPath, exactArrayBuffer } from './assets/serve-shared.js'
 import { archiveGoneResponse, archiveResponse } from './runtime/archive-response.js'
 import { aliasTargetIssue, parseArchiveMarker } from './runtime/archive-marker.js'
@@ -61,6 +63,8 @@ export interface ServeOptions {
   detection?: boolean
   /** The site's default language: its pages are `index.html`, other languages `index.<locale>.html`. Defaults to `defaultLocale`. */
   contentLocale?: string
+  /** The target's transform adapter; its cache policy applies to `/assets/*`. Sharp when unset. */
+  transforms?: TransformAdapter
 }
 
 // ---------------------------------------------------------------------------
@@ -404,7 +408,10 @@ export function createServer(options: ServeOptions) {
   // catch-all, which would otherwise 404 or redirect them (#1330).
   app.route(
     '/',
-    assetServeRoutes(async () => storage),
+    assetServeRoutes({
+      resolveStorage: async () => storage,
+      resolveAdapter: async () => options.transforms ?? defaultSharpAdapter,
+    }),
   )
 
   // Accept-Language detection — redirect unlocalized requests to best match

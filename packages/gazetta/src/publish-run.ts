@@ -65,6 +65,7 @@ import { recordWrite, type WrittenItem } from './history-recorder.js'
 import { localeFilename } from './locale.js'
 import { resolveTargetLanguages, versionRoutePrefix } from './target-locales.js'
 import { publishPage, resolvePageRenderMode } from './pages/publish.js'
+import { assetDeliveryFor } from './transforms/delivery.js'
 import type { PublishItemKind, PublishItemResult, PublishRenderMode, PublishTarget } from './publish-item.js'
 import { publishSiteManifest, wipeDepIndices } from './publish-rendered.js'
 import { removeHashSidecar } from './sidecars.js'
@@ -375,6 +376,7 @@ export async function publishRun(input: PublishRunInput): Promise<PublishRunResu
       type: targetType,
       seo: undefined,
       cache: targetConfig?.cache,
+      assets: assetDeliveryFor(targetConfig),
       writeDepIndices: input.writeDepIndices ?? true,
       routePrefix: locale => versionRoutePrefix(targetLanguages, locale),
     }

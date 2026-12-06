@@ -1149,7 +1149,12 @@ async function runServe(siteDir: string, port: number, targetName?: string, host
   const storage = config.storage
   const { getType } = await import('../types.js')
   const { createServer, serveLocaleOptions } = await import('../serve.js')
-  const app = createServer({ storage, type: getType(config), ...serveLocaleOptions(siteYaml, config) })
+  const app = createServer({
+    storage,
+    type: getType(config),
+    transforms: config.transforms,
+    ...serveLocaleOptions(siteYaml, config),
+  })
 
   const server = serve({ fetch: app.fetch, port, hostname: resolveListenHost('serve', hostFlag) }, () => {
     console.log()
@@ -1525,9 +1530,15 @@ async function runDev(siteDir: string, port: number, hostFlag?: string) {
   // URL pattern emitted by the asset resolver, so templates rendering
   // <img src="/assets/hero-a3b2c1d4.jpg"> load from here in dev.
   const { assetServeRoutes } = await import('../assets/serve-route.js')
+  const { assetDeliveryFor } = await import('../transforms/delivery.js')
   app.route(
     '/',
-    assetServeRoutes(async () => live.source.storage),
+    assetServeRoutes({
+      resolveStorage: async () => live.source.storage,
+      resolveAdapter: async () =>
+        assetDeliveryFor(live.source.targetName ? live.targetConfigs[live.source.targetName] : undefined)
+          .transformAdapter,
+    }),
   )
 
   // ---- Site page routes (default + locale variants) ----
