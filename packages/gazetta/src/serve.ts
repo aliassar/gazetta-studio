@@ -461,14 +461,8 @@ export function createServer(options: ServeOptions) {
     const html = assembleEsi(rawHtml, fragEntries)
 
     const etag = `"${createHash('sha256').update(html).digest('hex').slice(0, 16)}"`
-    const cacheControl = `public, max-age=${browser}, s-maxage=${edge}`
-    // Weak comparison, and the 304 keeps the 200's Cache-Control (#1877).
-    if (ifNoneMatches(c.req.header('If-None-Match'), etag)) {
-      return new Response(null, { status: 304, headers: { 'Cache-Control': cacheControl, ETag: etag } })
-    }
-
     const headers: Record<string, string> = {
-      'Cache-Control': cacheControl,
+      'Cache-Control': `public, max-age=${browser}, s-maxage=${edge}`,
       ETag: etag,
     }
     // Set locale cookie when visiting a locale-prefixed URL — persists the
@@ -476,6 +470,9 @@ export function createServer(options: ServeOptions) {
     if (result.locale && nonDefaultLocales.length > 0) {
       headers['Set-Cookie'] = `locale=${result.locale}; Path=/; SameSite=Lax; Max-Age=31536000`
     }
+    // Weak comparison, and the 304 keeps the 200's Cache-Control and
+    // locale cookie (#1877).
+    if (ifNoneMatches(c.req.header('If-None-Match'), etag)) return new Response(null, { status: 304, headers })
     return c.html(html, 200, headers)
   })
 
