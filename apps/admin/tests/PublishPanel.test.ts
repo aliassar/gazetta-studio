@@ -644,6 +644,89 @@ describe('PublishPanel', () => {
       expect(publishStream).not.toHaveBeenCalled()
     })
 
+    it('does not publish when the author backs out while the audit after the production confirmation runs', async () => {
+      installLocalAndProd()
+      let finishAudit!: (r: { issues: never[]; strict: boolean }) => void
+      const publishAudit = vi.fn(() => new Promise<{ issues: never[]; strict: boolean }>(r => (finishAudit = r)))
+      const publishStream = vi.fn(async (): Promise<PublishResult[]> => [])
+      const w = await mountPanel({
+        publishApi: fakePublishApi({ publishAudit, publishStream }),
+        initialDestination: 'prod',
+      })
+      await flushMicrotasks()
+      await pickItems(w, ['pages/home'])
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      ;(q('[data-testid="publish-panel-confirm-prod"]') as HTMLElement).click()
+      await flushMicrotasks()
+      expect(publishAudit).toHaveBeenCalledTimes(1)
+      ;(q('[data-testid="publish-panel-cancel"]') as HTMLElement).click()
+      await flushMicrotasks()
+      finishAudit({ issues: [], strict: false })
+      await flushMicrotasks()
+      await flushMicrotasks()
+      expect(publishStream).not.toHaveBeenCalled()
+    })
+
+    it('asks for confirmation again when a production destination is added during the audit review', async () => {
+      installTargets(
+        [
+          {
+            name: 'local',
+            environment: 'local',
+            type: 'static',
+            editable: true,
+            altText: { available: false, auto: false },
+          },
+          {
+            name: 'staging',
+            environment: 'staging',
+            type: 'static',
+            editable: false,
+            altText: { available: false, auto: false },
+          },
+          {
+            name: 'prod',
+            environment: 'production',
+            type: 'static',
+            editable: false,
+            altText: { available: false, auto: false },
+          },
+        ],
+        'local',
+      )
+      const publishAudit = vi.fn(async () => ({
+        issues: [
+          {
+            validator: 'broken-links',
+            severity: 'error' as const,
+            message: 'broken',
+            itemPath: 'pages/home/page.json',
+          },
+        ],
+        strict: false,
+      }))
+      const publishStream = vi.fn(async (): Promise<PublishResult[]> => [])
+      const w = await mountPanel({
+        publishApi: fakePublishApi({ publishAudit, publishStream }),
+        initialDestination: 'staging',
+      })
+      await flushMicrotasks()
+      await pickItems(w, ['pages/home'])
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      expect(qExists('publish-audit')).toBe(true)
+
+      ;(q('[data-testid="publish-dest-prod"] [role="checkbox"]') as HTMLElement).click()
+      await flushMicrotasks()
+      expect(qExists('publish-audit')).toBe(false)
+
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      expect(qExists('publish-confirm-banner')).toBe(true)
+      expect(publishStream).not.toHaveBeenCalled()
+    })
+
     it('skips confirmation when no production destination is selected', async () => {
       installTargets(
         [

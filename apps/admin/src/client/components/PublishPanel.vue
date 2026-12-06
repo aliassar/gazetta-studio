@@ -303,7 +303,16 @@ async function handlePublishClick() {
   } finally {
     auditing.value = false
   }
+  // The author can back out of the production confirmation, or change
+  // the selection, while the audit runs: publish only what was audited
+  // and confirmed.
+  const unchanged = sameMembers(dests, selectedDestinations.value) && sameMembers(items, selectedItems.value)
+  if (!unchanged || (needsConfirm.value && !confirming.value)) return
   await runPublish({ skipAudit: true })
+}
+
+function sameMembers(list: string[], set: Set<string>): boolean {
+  return list.length === set.size && list.every(v => set.has(v))
 }
 
 async function runPublish(opts: { skipAudit?: boolean } = {}) {
@@ -418,11 +427,17 @@ watch(sourceName, name => {
   }
 })
 
-// Any change to destinations or items invalidates a pending confirmation —
+// Any change to destinations or items invalidates a pending confirmation
+// and any audit review —
 // otherwise the user could flip selections after clicking once and push
 // somewhere they didn't review.
 watch([selectedDestinations, selectedItems], () => {
   confirming.value = false
+  // An audit review is for the selection it audited: a changed selection
+  // (a production destination added, say) starts over with confirmation
+  // and a fresh audit.
+  auditState.value = null
+  ignoredWarns.value = new Set()
 })
 
 function close() {
