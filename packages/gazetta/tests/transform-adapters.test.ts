@@ -7,7 +7,7 @@
  * Covers:
  *   - sharp adapter: origin URLs, srcset from variants, immutable cache
  *   - cloudflare adapter: cdn-cgi/image URL composition, on-the-fly
- *     srcset ladder, Vary: Accept on cache policy
+ *     srcset ladder, origin URLs for non-raster assets
  *   - operator-facing factories (`sharpAdapter()`, `cloudflareAdapter({...})`)
  *     produce instances matching the internal contract
  *   - per Path X (design-provider-config.md), there is no central factory
@@ -143,11 +143,26 @@ describe('cloudflareAdapter (operator-facing factory)', () => {
     expect(url).toContain('/assets/hero-a3b2c1d4.fr.jpg')
   })
 
-  it('returns Vary: Accept in cache policy (format=auto returns different bytes per browser)', () => {
+  it('returns an immutable cache policy without Vary (origin bytes do not vary by Accept)', () => {
     expect(adapter.cachePolicy(baseInput)).toEqual({
       cacheControl: 'public, max-age=31536000, immutable',
-      vary: 'Accept',
     })
+  })
+
+  it.each([
+    ['mp3', 'audio'],
+    ['pdf', 'document'],
+    ['woff2', 'font'],
+    ['svg', 'vector image'],
+  ])('serves .%s (%s) from the origin URL, not /cdn-cgi/image/', ext => {
+    expect(adapter.primaryUrl({ ...inputWithSiteUrl, ext })).toBe(`https://cdn.example.com/assets/hero-a3b2c1d4.${ext}`)
+    expect(adapter.srcset({ ...inputWithSiteUrl, ext })).toBeNull()
+  })
+
+  it.each(['jpg', 'png', 'gif'])('routes .%s through /cdn-cgi/image/', ext => {
+    expect(adapter.primaryUrl({ ...inputWithSiteUrl, ext })).toBe(
+      `https://cdn.example.com/cdn-cgi/image/format=auto/https://cdn.example.com/assets/hero-a3b2c1d4.${ext}`,
+    )
   })
 
   it('has stable name', () => {
