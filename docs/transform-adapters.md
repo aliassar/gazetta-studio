@@ -27,7 +27,7 @@ without spreading knowledge across the codebase.
 | Adapter | Primary URL | `srcset` | Cache policy | Use when |
 |---|---|---|---|---|
 | **`sharp` (default)** | `/assets/hero-{hash}.jpg` (origin) | Pre-generated ladder from manifest variants | `public, max-age=31536000, immutable` | You're the image origin; sharp ran at upload to generate variants |
-| **`cloudflare`** | `https://{zone}/cdn-cgi/image/format=auto/{originUrl}` | On-the-fly width variants via `width=N` param | `public, max-age=31536000, immutable` + `Vary: Accept` | Cloudflare in front of your origin and you want format-auto (AVIF/WebP/JPEG per browser) without storing 3× the bytes |
+| **`cloudflare`** | `https://{zone}/cdn-cgi/image/format=auto/{originUrl}` | On-the-fly width variants via `width=N` param | `public, max-age=31536000, immutable` | Cloudflare in front of your origin and you want format-auto (AVIF/WebP/JPEG per browser) without storing 3× the bytes |
 
 ### Default behavior: `sharp`
 
@@ -89,9 +89,10 @@ https://cdn.example.com/cdn-cgi/image/format=auto,width=800/assets/hero-a3b2c1d4
 ...
 ```
 
-The `Vary: Accept` header is added because `format=auto` returns
-different bytes per browser; CDNs need to vary their cache key on
-the request's `Accept` header.
+Only raster images (JPEG, PNG, GIF) go through `/cdn-cgi/image/`.
+Audio, documents, fonts and SVG get the plain origin URL and no
+`srcset`. Cloudflare caches the transformed images itself, so the
+adapter sets no `Vary` header.
 
 ## Trade-offs
 
@@ -123,9 +124,11 @@ Both adapters skip the variant ladder for:
 
 - **Vector formats (SVG)** — they scale on the browser; a width ladder
   is meaningless. `srcset` is `null`.
-- **Animated images** (GIF, animated WebP/AVIF) — the variant
-  generator doesn't preserve animation. `srcset` is `null`; templates
-  render the original bytes.
+- **Animated images** (GIF, animated WebP/AVIF) with `sharp` — the
+  variant generator doesn't preserve animation. `srcset` is `null`;
+  templates render the original bytes. The `cloudflare` adapter keeps
+  the srcset for animated GIFs: Cloudflare resizes them and keeps the
+  frames.
 - **Images smaller than the smallest target width** — sharp's variants
   array would be empty. `srcset` is `null`.
 
@@ -245,7 +248,7 @@ dev + Cloudflare delivery in prod, or S3 + imgproxy + a custom CDN.
 
 ### What about `format=auto` breaking my CSP?
 
-The cloudflare adapter sets `Vary: Accept`. Browsers handle
+With `format=auto`, Cloudflare picks the format per request. Browsers handle
 content-negotiation per Accept; CSP doesn't care about response body
 shape. If your CSP restricts `img-src`, the adapter's URL host (the
 zone you configured) needs to be in the allowlist — but that's the

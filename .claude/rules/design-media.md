@@ -87,7 +87,7 @@ Reserved keys: `_asset` (for named internal or external assets via the library).
 ```ts
 type ResolvedEmbeddedAsset = {
   url: string                 // absolute or root-relative
-  srcset: string | null       // null for external, SVG, animated
+  srcset: string | null       // null for external, SVG, animated (except with the cloudflare adapter, which resizes animations)
   width: number | null
   height: number | null
   duration: number | null     // video/audio/animated-image
@@ -431,7 +431,9 @@ The adapter is **required** in the resolver context (defaulting to `sharpAdapter
 | Adapter | Primary URL | srcset | Cache policy | Notes |
 |---|---|---|---|---|
 | `sharp` (default) | `/assets/hero-{hash}.jpg` (origin) | from manifest's pre-generated variants | `public, max-age=31536000, immutable` | Hash-in-path is content-addressed; new bytes = new URL. |
-| `cloudflare` | `https://{zone}/cdn-cgi/image/format=auto/{originUrl}` | width-ladder via `/cdn-cgi/image/format=auto,width={w}/...` | same + `Vary: Accept` | `format=auto` returns AVIF/WebP/JPEG per browser; caches must vary on Accept. Skips ladder widths above source width. |
+| `cloudflare` | `https://{zone}/cdn-cgi/image/format=auto/{originUrl}` for raster images (JPEG, PNG, GIF); the origin URL for audio, documents, fonts and SVG | width-ladder via `/cdn-cgi/image/format=auto,width={w}/...` for raster images, animated GIFs included (Cloudflare keeps the frames); `null` otherwise | same, no `Vary` | `format=auto` returns AVIF/WebP/JPEG per browser; Cloudflare caches the transformed images itself, and the origin bytes the policy applies to don't vary by `Accept`. Skips ladder widths above source width. |
+
+The cloudflare adapter sends only raster images through `/cdn-cgi/image/`, keeps the srcset for animated GIFs, and sets no `Vary`. Decided: maintainer, 2026-10-24 (#1335)
 
 **Future adapters** plug into the same factory (`buildTransformAdapter` in `transforms/index.ts`):
 
@@ -447,7 +449,7 @@ The asset-serve route reads cache headers from `adapter.cachePolicy(input)` inst
 
 ### Cache invalidation
 
-Hash-in-path means URL changes whenever bytes change. The serve-route reads `Cache-Control` from `adapter.cachePolicy(input)` rather than hardcoding — see "Transform adapters" above for adapter-owned cache rationale. Both shipped adapters return `public, max-age=31536000, immutable` because hash-in-path is content-addressed; the cloudflare adapter additionally sets `Vary: Accept` because `format=auto` returns different bytes per browser.
+Hash-in-path means URL changes whenever bytes change. The serve-route reads `Cache-Control` from `adapter.cachePolicy(input)` rather than hardcoding — see "Transform adapters" above for adapter-owned cache rationale. Both shipped adapters return `public, max-age=31536000, immutable` because hash-in-path is content-addressed. Neither sets `Vary`: the cloudflare adapter's `format=auto` responses are cached by Cloudflare itself, and the origin bytes don't vary by `Accept`.
 
 No cache purging, no query strings. Replace bytes → new hash → new URL → automatic cache bust. Old bytes remain servable until GC.
 
@@ -673,7 +675,7 @@ fontAsset({
 - `X-Content-Type-Options: nosniff` — prevents browser MIME second-guessing
 - `Content-Disposition: attachment` for `kind: downloadable`, inline for `kind: embedded`
 - `ETag: "{hash}"` — conditional requests return 304 Not Modified
-- `Cache-Control` + optional `Vary` from `adapter.cachePolicy(input)` — adapter owns the policy; sharp returns `public, max-age=31536000, immutable`, cloudflare additionally returns `Vary: Accept`
+- `Cache-Control` + optional `Vary` from `adapter.cachePolicy(input)` — adapter owns the policy; both shipped adapters return `public, max-age=31536000, immutable` with no `Vary`
 - `Access-Control-Allow-Origin: *` (v1 — private assets are out of scope)
 - Range request support for video
 

@@ -23,11 +23,15 @@
  * sharp adapter — consistent visual delivery between targets that
  * happen to use different adapters.
  *
- * # Why `Vary: Accept`
+ * # Only raster images go through `/cdn-cgi/image/`
  *
- * `format=auto` returns AVIF or WebP per browser support. Caches MUST
- * vary on `Accept` to avoid serving an AVIF response to a WebP-only
- * browser. The cache policy carries that header.
+ * Cloudflare transforms raster images only; audio, documents, fonts
+ * and SVG get the plain origin URL and no srcset.
+ *
+ * # No `Vary` on the cache policy
+ *
+ * The policy applies to the origin bytes Gazetta serves, which don't
+ * vary by `Accept`. Cloudflare caches the transformed images itself.
  *
  * # What this adapter ignores
  *
@@ -45,9 +49,6 @@ const LADDER_WIDTHS: readonly number[] = [400, 800, 1200, 1600]
 
 const CDN_CACHE_POLICY: CachePolicy = {
   cacheControl: 'public, max-age=31536000, immutable',
-  // Cloudflare's `format=auto` returns different bytes per Accept header;
-  // caches must vary or they'll serve AVIF to WebP-only clients.
-  vary: 'Accept',
 }
 
 export interface CloudflareAdapterOptions {
@@ -76,14 +77,13 @@ export function createCloudflareAdapter(opts: CloudflareAdapterOptions): Transfo
 
     primaryUrl(input: AssetUrlInput): string {
       const origin = absoluteOriginUrl(input)
+      if (!isImageExt(input.ext)) return origin
       // Primary URL uses format=auto only — no width; the browser gets
       // the source-resolution version (within Cloudflare's max).
       return `https://${zone}/cdn-cgi/image/format=auto/${origin}`
     },
 
     srcset(input: AssetUrlInput): string | null {
-      // No srcset for non-images — same skip rule as sharp adapter.
-      // We detect by extension; future kinds can refine this.
       if (!isImageExt(input.ext)) return null
       // Skip widths larger than the source image (no point upscaling).
       const sourceWidth = input.width ?? Infinity
@@ -123,7 +123,7 @@ function absoluteOriginUrl(input: AssetUrlInput): string {
   })
 }
 
-/** Whether the extension is one Cloudflare can transform. */
+/** Whether the extension is a raster image Cloudflare can transform. */
 function isImageExt(ext: string): boolean {
   return ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp' || ext === 'avif' || ext === 'gif'
 }
