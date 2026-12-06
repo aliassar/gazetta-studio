@@ -161,4 +161,28 @@ describe('PurgeBlockedModal', () => {
     await flushPromises()
     expect(closeSpy).toHaveBeenCalled()
   })
+
+  it('waits for an action in flight: no second request, and Cancel does not close', async () => {
+    const archive = useArchiveStore()
+    let finish!: (ok: boolean) => void
+    vi.spyOn(archive, 'setAlias').mockImplementation(() => new Promise<boolean>(r => (finish = r)))
+    const restoreSpy = vi.spyOn(archive, 'restoreBlocker').mockResolvedValue(true)
+    const closeSpy = vi.spyOn(archive, 'close')
+    seedBlocked({ aliases: [{ kind: 'page', name: 'old' }] })
+    render()
+    await flushPromises()
+
+    ;(document.querySelector('[data-testid="purge-blocked-drop-old"]') as HTMLButtonElement).click()
+    await flushPromises()
+    ;(document.querySelector('[data-testid="purge-blocked-restore-old"]') as HTMLButtonElement).click()
+    ;(document.querySelector('[data-testid="purge-blocked-cancel"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(restoreSpy).not.toHaveBeenCalled()
+    expect(closeSpy).not.toHaveBeenCalled()
+
+    finish(false)
+    await flushPromises()
+    ;(document.querySelector('[data-testid="purge-blocked-cancel"]') as HTMLButtonElement).click()
+    expect(closeSpy).toHaveBeenCalled()
+  })
 })

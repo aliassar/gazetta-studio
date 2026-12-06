@@ -20,7 +20,7 @@
 -->
 <script setup lang="ts">
 import { ArrowRight, Bookmark, File as FileIcon, Link, Share2, TriangleAlert } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Dialog from './ui/Dialog.vue'
 import Button from './ui/Button.vue'
@@ -38,6 +38,21 @@ const item = computed(() => archive.item)
 const aliases = computed(() => archive.blockedAliases)
 const liveRefs = computed(() => archive.blockedLiveRefs)
 
+// While a blocker action or a purge is in flight, every action and
+// closing the dialog wait, so a second request can't overlap it.
+const pending = ref(false)
+const busy = computed(() => pending.value || archive.status === 'purging')
+
+async function run(action: () => Promise<void>) {
+  if (busy.value) return
+  pending.value = true
+  try {
+    await action()
+  } finally {
+    pending.value = false
+  }
+}
+
 // Dropping an alias or restoring a blocker changes another item and
 // retries the purge, so the tree reloads either way.
 async function afterBlockerChange(purged: boolean) {
@@ -46,14 +61,15 @@ async function afterBlockerChange(purged: boolean) {
 }
 
 async function onDropAlias(target: { kind: 'page' | 'fragment'; name: string }) {
-  await afterBlockerChange(await archive.setAlias(target, null))
+  await run(async () => afterBlockerChange(await archive.setAlias(target, null)))
 }
 
 async function onRestore(target: { kind: 'page' | 'fragment'; name: string }) {
-  await afterBlockerChange(await archive.restoreBlocker(target))
+  await run(async () => afterBlockerChange(await archive.restoreBlocker(target)))
 }
 
 function onJumpToRef(target: { kind: 'page' | 'fragment'; name: string }) {
+  if (busy.value) return
   // Navigate to the editor for the live ref-holder so the author can
   // edit the ref out of its manifest. Closing the modal here is
   // deliberate — the author needs the editor surface to resolve.
@@ -63,6 +79,7 @@ function onJumpToRef(target: { kind: 'page' | 'fragment'; name: string }) {
 }
 
 function onCancel() {
+  if (busy.value) return
   archive.close()
 }
 
@@ -70,7 +87,9 @@ async function onForcePurge() {
   if (!confirm('Force-purge bypasses the alias and ref checks. Aliases will dangle and refs will break. Continue?')) {
     return
   }
-  if (await archive.confirmPurge({ force: true })) await leavePurgedItem()
+  await run(async () => {
+    if (await archive.confirmPurge({ force: true })) await leavePurgedItem()
+  })
 }
 </script>
 
@@ -79,6 +98,7 @@ async function onForcePurge() {
     :visible="isOpen"
     @update:visible="onCancel"
     modal
+    :closable="!busy"
     :header="`Can't delete ${item?.kind ?? ''} ${item?.name ? `&quot;${item.name}&quot;` : ''}`"
     :style="{ width: '36rem' }"
   >
@@ -102,6 +122,7 @@ async function onForcePurge() {
             </span>
             <div class="purge-blocked-actions">
               <Button
+                :disabled="busy"
                 label="Drop alias"
                 size="small"
                 severity="secondary"
@@ -111,6 +132,7 @@ async function onForcePurge() {
                 @click="onDropAlias(ref)"
               />
               <Button
+                :disabled="busy"
                 v-if="!ref.redirect"
                 label="Restore"
                 size="small"
@@ -139,6 +161,7 @@ async function onForcePurge() {
             </span>
             <div class="purge-blocked-actions">
               <Button
+                :disabled="busy"
                 label="Open"
                 size="small"
                 severity="secondary"
@@ -157,8 +180,9 @@ async function onForcePurge() {
     </div>
 
     <template #footer>
-      <Button label="Cancel" severity="secondary" text data-testid="purge-blocked-cancel" @click="onCancel" />
+      <Button label="Cancel" severity="secondary" text :disabled="busy" data-testid="purge-blocked-cancel" @click="onCancel" />
       <Button
+                :disabled="busy"
         label="Force delete"
         :icon="TriangleAlert"
         severity="danger"

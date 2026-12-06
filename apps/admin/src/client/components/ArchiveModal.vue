@@ -89,6 +89,7 @@ async function handleConfirm() {
 }
 
 function handleCancel() {
+  if (busy.value) return
   archive.close()
 }
 </script>
@@ -98,6 +99,7 @@ function handleCancel() {
     :visible="isOpen"
     @update:visible="handleCancel"
     modal
+    :closable="!busy"
     :header="`Archive ${item?.kind ?? ''} ${item?.name ? `&quot;${item.name}&quot;` : ''}`"
     :style="{ width: '32rem' }"
   >
