@@ -19,6 +19,7 @@ import EditorBreadcrumb from './EditorBreadcrumb.vue'
 import ArchiveBanner from './ArchiveBanner.vue'
 import ArchiveModal from './ArchiveModal.vue'
 import PurgeBlockedModal from './PurgeBlockedModal.vue'
+import PurgeModal from './PurgeModal.vue'
 import { useLocaleStore } from '../stores/locale.js'
 import { manifestPath } from '../stores/editorEtags.js'
 import { useConflictDiscard } from '../composables/useConflictDiscard.js'
@@ -188,6 +189,8 @@ async function handleConflictDiscard() {
       `dialogVariant`.
     -->
     <ArchiveModal />
+    <!-- Confirms the banner's "Delete permanently" (#1342). -->
+    <PurgeModal />
     <!--
       Cut 12 — surfaces 409 DELETE_BLOCKED with per-blocker resolution
       actions (Drop alias, Restore, Jump to ref). Same store; the

@@ -45,6 +45,13 @@ const aliasOf = computed(() => summary.value?.aliasOf)
 // it leaves a template-less archive that still must not be restored.
 const isRedirect = computed(() => isArchived.value && !summary.value?.template)
 
+// A refused Restore has no dialog to show it in, so the banner does.
+const restoreError = computed(() =>
+  archive.status === 'error' && archive.item?.kind === props.kind && archive.item?.name === props.name
+    ? archive.errorMessage
+    : null,
+)
+
 async function onRestore() {
   const ok = await archive.unarchive({
     kind: props.kind,
@@ -86,6 +93,7 @@ function onPurge() {
         <span v-else>
           Pure soft-delete — old URL returns 410 Gone.
         </span>
+        <p v-if="restoreError" class="archive-banner-error" data-testid="archive-banner-error">{{ restoreError }}</p>
       </div>
     </div>
     <div class="archive-banner-actions">
@@ -157,6 +165,10 @@ function onPurge() {
   background: var(--color-hover-bg);
   padding: 0 0.25rem;
   border-radius: 2px;
+}
+.archive-banner-error {
+  margin: 0.25rem 0 0;
+  color: var(--color-danger-fg);
 }
 .archive-banner-actions {
   display: flex;

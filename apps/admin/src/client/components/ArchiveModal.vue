@@ -151,7 +151,7 @@ function handleCancel() {
         </p>
       </div>
 
-      <p v-if="archive.errorMessage" class="archive-error">{{ archive.errorMessage }}</p>
+      <p v-if="archive.errorMessage" class="archive-error" role="alert" data-testid="archive-error">{{ archive.errorMessage }}</p>
     </div>
 
     <template #footer>

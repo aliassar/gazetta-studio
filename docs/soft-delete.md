@@ -143,8 +143,11 @@ Force-purge audit metadata records `bypassedAliases` and `bypassedRefs` so foren
 | **Archived rows** | Site tree | Greyed; alias suffix in italic; click opens read-only editor |
 | **Archive banner** | Editor pane | Shown above the editor when an archived item is selected; offers Restore / Edit alias / Delete permanently |
 | **Archive modal** | Triggered from PageMetadataEditor | Confirms archive; optional aliasOf picker; per-target capability badges (see [runtime capabilities](runtime-capabilities.md)) |
+| **Delete permanently** | Triggered from the archive banner | Confirms the purge; if other items still point at the item, the purge-blocked modal takes over |
 | **Purge-blocked modal** | Triggered when purge returns 409 | Lists alias-pointers + live refs with per-row actions |
 | **Archived-name-conflict prompt** | Triggered when creating a page whose name has an archive | Three options: Restore (default) / Replace / Move aside |
+
+When the server refuses an archive, restore or purge (for example a role without the capability), the open dialog, or the banner for Restore, shows the reason.
 
 ## Conflict on reusing an archived name
 

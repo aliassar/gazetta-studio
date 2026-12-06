@@ -142,7 +142,7 @@ async function onForcePurge() {
         </ul>
       </section>
 
-      <p v-if="archive.errorMessage" class="purge-blocked-error">{{ archive.errorMessage }}</p>
+      <p v-if="archive.errorMessage" class="purge-blocked-error" role="alert" data-testid="purge-blocked-error">{{ archive.errorMessage }}</p>
     </div>
 
     <template #footer>

@@ -280,7 +280,7 @@ Sidecar mechanism dropped; HTML marker is the universal mechanism.
 - `apps/admin/src/client/components/ArchiveModal.vue` — confirm archive, optional aliasOf picker, per-target capability badges
 - `apps/admin/src/client/components/RenameModal.vue` — new name input, "Keep alias" checkbox (default true)
 - `apps/admin/src/client/components/RestoreButton.vue` (or inline) — single-click on archived items
-- `apps/admin/src/client/components/PurgeModal.vue` — confirm + (admin) force option
+- `apps/admin/src/client/components/PurgeModal.vue` — confirm; the force option lives in PurgeBlockedModal, which a 409 DELETE_BLOCKED hands over to (built in #1342; cut 10 had left it out)
 - `apps/admin/src/client/components/FragmentMetadataEditor.vue` — peer to `PageMetadataEditor.vue`; rename section + archive button + delete button
 - `apps/admin/src/client/components/ArchiveBanner.vue` — read-only banner shown above editor when item is archived
 

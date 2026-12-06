@@ -11,9 +11,17 @@
  * # State machine
  *
  *     idle ──askArchive(item)──▶ archive-confirming ──confirm()──▶ archiving ──ok──▶ idle
- *                                                                       │
- *                                                                       └──error──▶ error
+ *                                         ▲                               │
+ *                                         └──────────error (message)──────┘
  *     idle ──askPurge(item)──▶ purge-confirming ──confirm()──▶ purging ──ok──▶ idle
+ *                                         ▲                       │
+ *                                         ├──────error (message)──┤
+ *                    purge-blocked ◀──────┴────409 DELETE_BLOCKED─┘
+ *     idle ──unarchive(item)──▶ unarchiving ──ok──▶ idle
+ *                                         └──error──▶ error (shown on the banner)
+ *
+ * A refused archive or purge stays in the dialog it came from with
+ * `errorMessage` set, so the author sees why (#1342).
  *
  * # SOLID
  *
@@ -81,6 +89,8 @@ export const useArchiveStore = defineStore('archive', () => {
    */
   const blockedAliases = ref<PurgeBlocker[]>([])
   const blockedLiveRefs = ref<PurgeBlocker[]>([])
+  /** The dialog a purge in flight was sent from; it stays open meanwhile. */
+  const purgeOrigin = ref<'purge-confirming' | 'purge-blocked'>('purge-confirming')
 
   const dialogVariant = computed<ArchiveDialogVariant>(() => {
     switch (status.value) {
@@ -92,8 +102,9 @@ export const useArchiveStore = defineStore('archive', () => {
       case 'archiving':
         return 'archive-confirm'
       case 'purge-confirming':
-      case 'purging':
         return 'purge-confirm'
+      case 'purging':
+        return purgeOrigin.value === 'purge-blocked' ? 'purge-blocked' : 'purge-confirm'
       case 'purge-blocked':
         return 'purge-blocked'
       case 'unarchiving':
@@ -127,12 +138,12 @@ export const useArchiveStore = defineStore('archive', () => {
 
   /**
    * Fire POST /api/v1/{kind}/:name/archive. Resolves true when archive
-   * succeeded; false on error (status flips to 'error', errorMessage
-   * populated). The 409 ARCHIVE_HAS_LIVE_REFS body surfaces as an
-   * error today; Cut 12's resolve modal will handle it specifically.
+   * succeeded; false on error: the modal stays open with errorMessage
+   * populated (a 403 or 409 ARCHIVE_HAS_LIVE_REFS, for example).
    */
   async function confirmArchive(opts: { aliasOf?: string }): Promise<boolean> {
     if (!item.value) return false
+    errorMessage.value = null
     status.value = 'archiving'
     try {
       await postArchive(item.value.kind, item.value.name, opts.aliasOf)
@@ -140,7 +151,7 @@ export const useArchiveStore = defineStore('archive', () => {
       return true
     } catch (err) {
       errorMessage.value = (err as Error).message
-      status.value = 'error'
+      status.value = 'archive-confirming'
       return false
     }
   }
@@ -170,10 +181,14 @@ export const useArchiveStore = defineStore('archive', () => {
    * Fire DELETE /api/v1/{kind}/:name/purge. On 409 DELETE_BLOCKED, the
    * store transitions to `purge-blocked` and exposes `blockedAliases`
    * / `blockedLiveRefs` so the PurgeBlockedModal can render the
-   * resolution UI. On other errors transitions to `error`.
+   * resolution UI. On other errors returns to the dialog the purge was
+   * sent from, with errorMessage populated.
    */
   async function confirmPurge(opts: { force?: boolean } = {}): Promise<boolean> {
     if (!item.value) return false
+    const origin = status.value === 'purge-blocked' ? 'purge-blocked' : 'purge-confirming'
+    purgeOrigin.value = origin
+    errorMessage.value = null
     status.value = 'purging'
     try {
       await deletePurge(item.value.kind, item.value.name, opts.force)
@@ -187,7 +202,7 @@ export const useArchiveStore = defineStore('archive', () => {
         return false
       }
       errorMessage.value = (err as Error).message
-      status.value = 'error'
+      status.value = origin
       return false
     }
   }
