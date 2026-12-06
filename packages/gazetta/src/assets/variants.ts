@@ -9,7 +9,9 @@
  * v1 target widths: 400 / 800 / 1200 / 1600. Variants wider than the
  * source image are skipped (no upscaling — the browser's srcset picker
  * is happy with fewer candidates, and upscaled variants would be worse
- * than the original). Same format as input (JPEG → JPEG, PNG → PNG).
+ * than the original). Same format as input (JPEG → JPEG, PNG → PNG,
+ * GIF → GIF). Only single-frame sources reach this module: ingest skips
+ * animated images, since resizing would keep only the first frame.
  *
  * Format conversion (WebP/AVIF emission) is a separate capability and
  * lives out of scope for this module.
@@ -30,7 +32,7 @@ export interface GeneratedVariant {
  * Generate responsive variants from a source image buffer. Produces one
  * variant per `VARIANT_WIDTHS` entry that is ≤ the source image's width.
  *
- * Same output format as the input (JPEG stays JPEG, PNG stays PNG) —
+ * Same output format as the input (JPEG, PNG and GIF keep their format) —
  * re-compression is implicit via sharp's encoder, which applies its
  * quality defaults. Explicit quality/compression tuning is deferred to
  * a future image-pipeline config module.
@@ -75,10 +77,11 @@ function toSourceFormat(pipeline: Sharp, format: Extract<keyof FormatEnum, strin
       return pipeline.jpeg()
     case 'png':
       return pipeline.png()
+    case 'gif':
+      return pipeline.gif()
     default:
-      // Should not be reached in v1 (ingest allowlist is JPEG + PNG).
-      // If it does (future MIME expansion), the caller's rollback path
-      // will fire on the thrown error — safer than silently defaulting.
+      // The caller's rollback path fires on the thrown error — safer
+      // than silently re-encoding to a format the manifest doesn't name.
       throw new Error(`Unsupported source format for variant generation: ${format}`)
   }
 }

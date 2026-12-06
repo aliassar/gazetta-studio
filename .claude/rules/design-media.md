@@ -288,7 +288,8 @@ Format-specific rules for upload, variant generation, and rendering. Each row is
 |---|---|---|---|---|
 | JPEG, PNG | 4 widths | — | No | Stored as-is; ICC preserved via sharp `keepIccProfile()`; EXIF orientation applied then stripped |
 | WebP, AVIF (static) | 4 widths (same format) | — | No | Stored as-is |
-| GIF, APNG, animated WebP, animated AVIF | **No** | First frame extracted at upload | No | `animated: true` + `frames: N` + `duration: ms` on manifest; served via `<img>` with manifest `poster` URL available for lazy-load UX |
+| GIF (single frame) | 4 widths (same format) | — | No | Stored as-is. Decided: maintainer, 2026-10-24 (#1333) |
+| Animated GIF, APNG, animated WebP, animated AVIF | **No** | First frame extracted at upload | No | `animated: true` + `frames: N` + `duration: ms` on manifest; served via `<img>` with manifest `poster` URL available for lazy-load UX |
 | SVG | **No** (vector) | — | No | Sanitized via DOMPurify SVG profile; dimensions from `viewBox`; hash computed on sanitized bytes |
 | HEIC, HEIF | 4 widths (post-transcode) | — | → JPEG | Requires libheif at deploy; reject with clear error if unavailable |
 | TIFF | 4 widths (post-transcode, first page only) | — | → JPEG | Multi-page TIFF warns + transcodes first page |

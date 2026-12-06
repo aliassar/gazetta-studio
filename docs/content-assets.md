@@ -21,9 +21,11 @@ the top bar and the library refreshes.
 
 ## Uploading
 
-Drag-and-drop into the upload zone or click to pick files. Image
-uploads (JPEG, PNG, SVG) get responsive variants generated in the
-background; SVGs are sanitized before storage (script tags, event
+Drag-and-drop into the upload zone or click to pick files. JPEG, PNG
+and still GIF uploads get smaller versions (400, 800, 1200 and 1600
+pixels wide, up to the image's own width) in the same format. Animated
+GIFs and SVGs don't: an animated GIF would lose its animation, and an
+SVG scales on its own. SVGs are sanitized before storage (script tags, event
 handlers, external `href`s, CSS that loads from another site, and
 oversized embedded base64 are all stripped or rejected).
 
