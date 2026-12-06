@@ -166,6 +166,20 @@ describe('Cloudflare worker: pages', () => {
     expect(second.headers.get('Cache-Control')).toBe('public, max-age=60, s-maxage=300')
   })
 
+  it('answers 304 from a cache hit too (#1877)', async () => {
+    const bucket = fakeBucket({ 'pages/about/index.html': `<!--cache:browser=60,edge=300-->\n${PAGE}` })
+    const app = createWorker()
+    const first = await get(app, bucket, '/about')
+    const etag = first.headers.get('ETag')!
+    expect(cachePuts).toHaveLength(1)
+
+    const second = await get(app, bucket, '/about', { 'If-None-Match': `W/${etag}` })
+    expect(cacheMatches).toHaveLength(2)
+    expect(second.status).toBe(304)
+    expect(second.headers.get('ETag')).toBe(etag)
+    expect(second.headers.get('Cache-Control')).toBe('public, max-age=60, s-maxage=300')
+  })
+
   it('answers 200 when If-None-Match differs from the ETag', async () => {
     const bucket = fakeBucket({ 'pages/about/index.html': PAGE })
     const res = await get(createWorker(), bucket, '/about', { 'If-None-Match': '"0000000000000000"' })

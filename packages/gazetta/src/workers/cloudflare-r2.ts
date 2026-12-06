@@ -78,7 +78,12 @@ async function publishGeneration(bucket: R2Bucket): Promise<string> {
 function generationCacheKey(request: Request, generation: string): Request {
   const url = new URL(request.url)
   url.searchParams.set('gazetta-generation', generation)
-  return new Request(url.toString(), request)
+  const key = new Request(url.toString(), request)
+  // Without this, cache.match() answers a matching If-None-Match with its
+  // own 304; the page route does the comparison so the 304 is the same
+  // with or without a cache hit (#1877).
+  key.headers.delete('If-None-Match')
+  return key
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +229,18 @@ export function createWorker(options?: CloudflareR2WorkerOptions) {
     const bucket = c.env[bindingName]
     const cacheKey = generationCacheKey(request, await publishGeneration(bucket))
     const cached = await cache.match(cacheKey)
-    if (cached) return cached
+    if (cached) {
+      // The cache key carries no If-None-Match, so a hit is the stored 200;
+      // answer the conditional request here, like the uncached path (#1877).
+      const cachedEtag = cached.headers.get('ETag')
+      if (cached.status === 200 && cachedEtag && ifNoneMatches(c.req.header('If-None-Match'), cachedEtag)) {
+        const headers: Record<string, string> = { ETag: cachedEtag }
+        const cacheControl = cached.headers.get('Cache-Control')
+        if (cacheControl) headers['Cache-Control'] = cacheControl
+        return new Response(null, { status: 304, headers })
+      }
+      return cached
+    }
 
     const requestPath = new URL(c.req.url).pathname
 

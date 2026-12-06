@@ -246,6 +246,18 @@ describe('serve archive markers (localized)', () => {
     expect(await res.text()).toContain('Guides EN')
     expect(res.headers.get('set-cookie')).toContain('locale=fr')
   })
+
+  it('keeps the locale cookie on a 304 for a locale-prefixed page (#1877)', async () => {
+    const seed = esiSeed()
+    seed['pages/guides/index.html'] = '<!DOCTYPE html><html><body>Guides EN</body></html>'
+    const app = buildLocaleServer(seed)
+
+    const first = await app.request('http://localhost/fr/guides')
+    const etag = first.headers.get('etag')!
+    const second = await app.request('http://localhost/fr/guides', { headers: { 'If-None-Match': `W/${etag}` } })
+    expect(second.status).toBe(304)
+    expect(second.headers.get('set-cookie')).toContain('locale=fr')
+  })
 })
 
 describe('serve archive markers (static, localized)', () => {
