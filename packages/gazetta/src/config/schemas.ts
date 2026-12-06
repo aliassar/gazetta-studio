@@ -157,13 +157,14 @@ export const SiteConfigSchema = z
   .superRefine((config, ctx) => {
     for (const [name, target] of Object.entries(config.targets ?? {})) {
       const transforms = target.transforms as { name?: unknown } | undefined
-      if (transforms?.name === 'cloudflare' && !target.siteUrl) {
+      const siteUrl = typeof target.siteUrl === 'string' ? target.siteUrl : ''
+      if (transforms?.name === 'cloudflare' && !/^https?:\/\/[^/]/.test(siteUrl)) {
         ctx.addIssue({
           code: 'custom',
           path: ['targets', name, 'siteUrl'],
           message:
-            `\`${name}\` uses the Cloudflare transform adapter, which needs \`siteUrl\`: ` +
-            `the absolute origin Cloudflare fetches asset bytes from.`,
+            `\`${name}\` uses the Cloudflare transform adapter, which needs \`siteUrl\` as an absolute ` +
+            `http(s) URL: the origin Cloudflare fetches asset bytes from.`,
         })
       }
     }

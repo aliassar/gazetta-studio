@@ -85,6 +85,18 @@ describe('SiteConfigSchema validation', () => {
     expect(issue.message).toContain('`production`')
   })
 
+  it.each(['/', 'cdn.example.com', 'ftp://cdn.example.com'])(
+    'rejects a Cloudflare transforms target whose siteUrl %j is not an absolute http(s) URL',
+    siteUrl => {
+      const result = SiteConfigSchema.safeParse({
+        name: 'main',
+        targets: { production: { siteUrl, transforms: cloudflareAdapter({ zone: 'cdn.example.com' }) } },
+      })
+      expect(result.success).toBe(false)
+      expect(result.error!.issues[0]!.path).toEqual(['targets', 'production', 'siteUrl'])
+    },
+  )
+
   it('accepts a Cloudflare transforms target with siteUrl', () => {
     const result = SiteConfigSchema.safeParse({
       name: 'main',

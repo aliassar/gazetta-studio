@@ -25,8 +25,10 @@ without spreading knowledge across the codebase.
 ## Shipped adapters
 
 Publishing renders a target's pages and fragments with its adapter, and
-`gazetta dev` and `gazetta serve` take the cache headers for `/assets/*`
-from it.
+`gazetta dev` and `gazetta serve` on an ESI target take the cache headers
+for `/assets/*` from it. `gazetta serve` on a static target sends
+`public, max-age=31536000, immutable`, the policy both shipped adapters
+return.
 
 | Adapter | Primary URL | `srcset` | Cache policy | Use when |
 |---|---|---|---|---|
@@ -231,9 +233,9 @@ targets: {
 ```
 
 The publish pipeline pushes the same bytes to all targets and renders
-each target's pages with its own adapter. `gazetta serve` takes the
-`/assets/*` cache headers from the served target's adapter, and
-`gazetta dev` from the editing target's.
+each target's pages with its own adapter. `gazetta serve` on an ESI
+target takes the `/assets/*` cache headers from the served target's
+adapter, and `gazetta dev` from the editing target's.
 
 ## Cache invalidation
 

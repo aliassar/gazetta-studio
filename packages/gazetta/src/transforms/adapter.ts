@@ -9,7 +9,7 @@
  *
  * A proxy adapter that mediates delivery through our origin (imgproxy)
  * would also need server-side routes; that hook is added with the first
- * * such adapter.
+ * such adapter.
  *
  * # Why both on one interface
  *

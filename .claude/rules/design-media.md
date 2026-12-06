@@ -373,7 +373,7 @@ Decided: maintainer, 2026-10-24 (#1332)
 
 ### Transform adapters (per-target delivery strategy)
 
-Every target has a transform adapter — `sharp` by default, swappable via `target.transforms`. The adapter owns three coupled concerns: URL composition, srcset semantics, and cache policy. Publish renders with it (static and ESI), and every route that serves `/assets/*` (`gazetta dev`, `gazetta serve`) takes its cache headers from it. Co-locating them on one interface (rather than scattering URL construction in the resolver and cache headers in the serve-route) means future adapters with non-trivial delivery (signed URLs, format negotiation, server-side proxying) plug in without leaking knowledge across modules.
+Every target has a transform adapter — `sharp` by default, swappable via `target.transforms`. The adapter owns three coupled concerns: URL composition, srcset semantics, and cache policy. Publish renders with it (static and ESI), and `gazetta dev` and ESI `gazetta serve` take the `/assets/*` cache headers from it (static `gazetta serve` sends the immutable policy both shipped adapters return). Co-locating them on one interface (rather than scattering URL construction in the resolver and cache headers in the serve-route) means future adapters with non-trivial delivery (signed URLs, format negotiation, server-side proxying) plug in without leaking knowledge across modules.
 
 ```ts
 import { defineSite, filesystemStorage, r2Storage, sharpAdapter, cloudflareAdapter } from 'gazetta'
