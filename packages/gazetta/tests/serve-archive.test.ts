@@ -149,6 +149,19 @@ describe('serve archive markers (dynamic/ESI)', () => {
     expect(second.status).toBe(304)
   })
 
+  it("answers 304 to a weak If-None-Match with the page's Cache-Control (#1877)", async () => {
+    const app = buildServer(esiSeed())
+    const first = await app.request('http://localhost/live')
+    const etag = first.headers.get('etag')!
+
+    const second = await app.request('http://localhost/live', {
+      headers: { 'If-None-Match': `"0000000000000000", W/${etag}` },
+    })
+    expect(second.status).toBe(304)
+    expect(second.headers.get('etag')).toBe(etag)
+    expect(second.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=300')
+  })
+
   it('ignores markers beyond the first 200 bytes', async () => {
     const app = buildServer(esiSeed())
     const res = await app.request('http://localhost/late')

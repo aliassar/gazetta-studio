@@ -153,6 +153,19 @@ describe('Cloudflare worker: pages', () => {
     expect(await second.text()).toBe('')
   })
 
+  it("answers 304 to a weak If-None-Match with the page's Cache-Control (#1877)", async () => {
+    const bucket = fakeBucket({ 'pages/about/index.html': `<!--cache:browser=60,edge=300-->\n${PAGE}` })
+    const app = createWorker()
+    const first = await get(app, bucket, '/about')
+    const etag = first.headers.get('ETag')!
+
+    cacheStore.clear()
+    const second = await get(app, bucket, '/about', { 'If-None-Match': `"0000000000000000", W/${etag}` })
+    expect(second.status).toBe(304)
+    expect(second.headers.get('ETag')).toBe(etag)
+    expect(second.headers.get('Cache-Control')).toBe('public, max-age=60, s-maxage=300')
+  })
+
   it('answers 200 when If-None-Match differs from the ETag', async () => {
     const bucket = fakeBucket({ 'pages/about/index.html': PAGE })
     const res = await get(createWorker(), bucket, '/about', { 'If-None-Match': '"0000000000000000"' })
