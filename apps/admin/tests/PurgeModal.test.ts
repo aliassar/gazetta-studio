@@ -13,11 +13,16 @@ import PurgeModal from '../src/client/components/PurgeModal.vue'
 import { useArchiveStore, type ArchiveTarget } from '../src/client/stores/archive.js'
 
 const fetchMock = vi.fn()
+const routerPush = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: routerPush, currentRoute: { value: { query: { target: 'local' } } } }),
+}))
 
 beforeEach(() => {
   setActivePinia(createPinia())
   document.body.innerHTML = ''
   fetchMock.mockReset()
+  routerPush.mockReset()
   vi.stubGlobal('fetch', fetchMock)
 })
 
@@ -59,6 +64,8 @@ describe('PurgeModal', () => {
     expect((init as RequestInit).method).toBe('DELETE')
     expect(archive.status).toBe('idle')
     expect(q('purge-modal')).toBeNull()
+    // The item is gone: the editor leaves it for the site root, keeping the target.
+    expect(routerPush).toHaveBeenCalledWith({ path: '/', query: { target: 'local' } })
   })
 
   it('hands over to the purge-blocked state on 409 DELETE_BLOCKED', async () => {

@@ -11,10 +11,10 @@ import { computed } from 'vue'
 import Dialog from './ui/Dialog.vue'
 import Button from './ui/Button.vue'
 import { useArchiveStore } from '../stores/archive.js'
-import { useSiteStore } from '../stores/site.js'
+import { useLeavePurgedItem } from '../composables/useLeavePurgedItem.js'
 
 const archive = useArchiveStore()
-const site = useSiteStore()
+const leavePurgedItem = useLeavePurgedItem()
 
 const isOpen = computed(() => archive.dialogVariant === 'purge-confirm')
 const item = computed(() => archive.item)
@@ -22,7 +22,7 @@ const busy = computed(() => archive.status === 'purging')
 
 async function handleConfirm() {
   const ok = await archive.confirmPurge()
-  if (ok) await site.load()
+  if (ok) await leavePurgedItem()
 }
 
 function handleCancel() {

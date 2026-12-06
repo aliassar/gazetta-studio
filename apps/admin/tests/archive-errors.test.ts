@@ -12,7 +12,9 @@ import PurgeBlockedModal from '../src/client/components/PurgeBlockedModal.vue'
 import { useArchiveStore } from '../src/client/stores/archive.js'
 import { useSiteStore } from '../src/client/stores/site.js'
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn(), currentRoute: { value: { query: {} } } }),
+}))
 vi.mock('../src/client/api/client.js', async orig => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, api: { ...(real.api as object), getTargets: vi.fn(async () => []) } }

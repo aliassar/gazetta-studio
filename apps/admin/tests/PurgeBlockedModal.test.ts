@@ -60,7 +60,7 @@ function seedBlocked(opts: { aliases?: PurgeBlocker[]; liveRefs?: PurgeBlocker[]
 
 // Stub vue-router's useRouter in the component's import context.
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), currentRoute: { value: { query: {} } } }),
 }))
 
 describe('PurgeBlockedModal', () => {

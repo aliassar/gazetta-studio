@@ -25,21 +25,32 @@ import { useRouter } from 'vue-router'
 import Dialog from './ui/Dialog.vue'
 import Button from './ui/Button.vue'
 import { useArchiveStore } from '../stores/archive.js'
+import { useSiteStore } from '../stores/site.js'
+import { useLeavePurgedItem } from '../composables/useLeavePurgedItem.js'
 
 const archive = useArchiveStore()
 const router = useRouter()
+const site = useSiteStore()
+const leavePurgedItem = useLeavePurgedItem()
 
 const isOpen = computed(() => archive.dialogVariant === 'purge-blocked')
 const item = computed(() => archive.item)
 const aliases = computed(() => archive.blockedAliases)
 const liveRefs = computed(() => archive.blockedLiveRefs)
 
+// Dropping an alias or restoring a blocker changes another item and
+// retries the purge, so the tree reloads either way.
+async function afterBlockerChange(purged: boolean) {
+  if (purged) await leavePurgedItem()
+  else await site.load()
+}
+
 async function onDropAlias(target: { kind: 'page' | 'fragment'; name: string }) {
-  await archive.setAlias(target, null)
+  await afterBlockerChange(await archive.setAlias(target, null))
 }
 
 async function onRestore(target: { kind: 'page' | 'fragment'; name: string }) {
-  await archive.restoreBlocker(target)
+  await afterBlockerChange(await archive.restoreBlocker(target))
 }
 
 function onJumpToRef(target: { kind: 'page' | 'fragment'; name: string }) {
@@ -59,7 +70,7 @@ async function onForcePurge() {
   if (!confirm('Force-purge bypasses the alias and ref checks. Aliases will dangle and refs will break. Continue?')) {
     return
   }
-  await archive.confirmPurge({ force: true })
+  if (await archive.confirmPurge({ force: true })) await leavePurgedItem()
 }
 </script>
 
