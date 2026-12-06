@@ -20,7 +20,7 @@ import { isPublicSitePath } from './public-site-path.js'
 import { assetServeRoutes } from './assets/serve-route.js'
 import type { TransformAdapter } from './transforms/adapter.js'
 import { defaultSharpAdapter } from './transforms/sharp.js'
-import { assetMimeForPath, exactArrayBuffer } from './assets/serve-shared.js'
+import { assetMimeForPath, exactArrayBuffer, ifNoneMatches } from './assets/serve-shared.js'
 import { archiveGoneResponse, archiveResponse } from './runtime/archive-response.js'
 import { aliasTargetIssue, parseArchiveMarker } from './runtime/archive-marker.js'
 import { deriveRoute, fillRouteParams } from './runtime/derive-route.js'
@@ -311,12 +311,14 @@ export function createServer(options: ServeOptions) {
    * A stored HTML file on a static target: the page URL (`/about`) and the
    * file URL (`/about/index.html`) both answer with an ETag and
    * `max-age=0, must-revalidate`, so a CDN in front revalidates after a
-   * publish (#1871).
+   * publish (#1871). The 304 carries the same Cache-Control as the 200
+   * (RFC 9110 §15.4.5) and If-None-Match uses weak comparison (#1877).
    */
   function staticHtmlResponse(c: Context, html: string): Response {
     const etag = `"${createHash('sha256').update(html).digest('hex').slice(0, 16)}"`
-    if (c.req.header('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag } })
-    return c.html(html, 200, { 'Cache-Control': 'public, max-age=0, must-revalidate', ETag: etag })
+    const headers = { 'Cache-Control': 'public, max-age=0, must-revalidate', ETag: etag }
+    if (ifNoneMatches(c.req.header('If-None-Match'), etag)) return new Response(null, { status: 304, headers })
+    return c.html(html, 200, headers)
   }
 
   if (type === 'static') {
@@ -459,12 +461,14 @@ export function createServer(options: ServeOptions) {
     const html = assembleEsi(rawHtml, fragEntries)
 
     const etag = `"${createHash('sha256').update(html).digest('hex').slice(0, 16)}"`
-    if (c.req.header('If-None-Match') === etag) {
-      return new Response(null, { status: 304, headers: { ETag: etag } })
+    const cacheControl = `public, max-age=${browser}, s-maxage=${edge}`
+    // Weak comparison, and the 304 keeps the 200's Cache-Control (#1877).
+    if (ifNoneMatches(c.req.header('If-None-Match'), etag)) {
+      return new Response(null, { status: 304, headers: { 'Cache-Control': cacheControl, ETag: etag } })
     }
 
     const headers: Record<string, string> = {
-      'Cache-Control': `public, max-age=${browser}, s-maxage=${edge}`,
+      'Cache-Control': cacheControl,
       ETag: etag,
     }
     // Set locale cookie when visiting a locale-prefixed URL — persists the

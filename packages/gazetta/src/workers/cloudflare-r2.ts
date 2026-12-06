@@ -264,15 +264,17 @@ export function createWorker(options?: CloudflareR2WorkerOptions) {
       .join('')
       .slice(0, 16)}"`
 
-    if (c.req.header('If-None-Match') === etag) {
-      return new Response(null, { status: 304, headers: { ETag: etag } })
+    const cacheControl = `public, max-age=${browser}, s-maxage=${edge}`
+    // Weak comparison, and the 304 keeps the 200's Cache-Control (#1877).
+    if (ifNoneMatches(c.req.header('If-None-Match'), etag)) {
+      return new Response(null, { status: 304, headers: { 'Cache-Control': cacheControl, ETag: etag } })
     }
 
     const response = new Response(assembled, {
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': `public, max-age=${browser}, s-maxage=${edge}`,
+        'Cache-Control': cacheControl,
         ETag: etag,
       },
     })

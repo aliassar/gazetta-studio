@@ -118,6 +118,20 @@ describe('static serve — stored non-page files (#1249)', () => {
     expect(second.status).toBe(304)
   })
 
+  it("answers 304 to a weak If-None-Match with the page's Cache-Control (#1877)", async () => {
+    const storage = memoryStorage()
+    storage.seed({ 'index.html': '<h1>home</h1>', '/about/index.html': '<h1>about</h1>' })
+    const app = createServer({ storage, type: 'static' })
+
+    const first = await app.request('/about')
+    const etag = first.headers.get('ETag')!
+    const second = await app.request('/about', { headers: { 'If-None-Match': `"0000000000000000", W/${etag}` } })
+
+    expect(second.status).toBe(304)
+    expect(second.headers.get('ETag')).toBe(etag)
+    expect(second.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
+  })
+
   it('still answers the 404 page for missing paths', async () => {
     const storage = memoryStorage()
     storage.seed({ 'index.html': '<h1>home</h1>', '404.html': 'lost' })
