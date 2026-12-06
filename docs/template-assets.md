@@ -119,7 +119,7 @@ template invocation.
 ```ts
 type ResolvedEmbeddedAsset = {
   url: string                              // absolute or root-relative
-  srcset: string | null                    // null for SVG, animated, no variants
+  srcset: string | null                    // null for SVG, no variants, and animated (except with the cloudflare adapter)
   width: number | null
   height: number | null
   duration: number | null                  // video / audio / animated images

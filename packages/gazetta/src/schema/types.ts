@@ -335,7 +335,7 @@ export interface AssetSummary {
 export interface ResolvedEmbeddedAsset {
   /** Absolute or root-relative URL. */
   url: string
-  /** Responsive `srcset` string; null for external, SVG, animated, or when variants aren't generated. */
+  /** Responsive `srcset` string; null for external, SVG, animated (except with the cloudflare adapter, which resizes animations), or when variants aren't generated. */
   srcset: string | null
   width: number | null
   height: number | null
