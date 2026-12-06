@@ -198,7 +198,54 @@ describe('POST /api/assets', () => {
     const body = await res.json()
     expect(body.code).toBe('ASSET_PATH_TRAVERSAL')
   })
+
+  it('201s a 600 px static GIF and writes its 400w GIF variant', async () => {
+    const { app } = buildApp()
+    const bytes = await gifFrame(255)
+
+    const res = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({
+        file: { name: 'banner.gif', bytes: new Uint8Array(bytes), type: 'image/gif' },
+        name: 'banner',
+      }),
+    })
+
+    expect(res.status).toBe(201)
+    const body = await res.json()
+    expect(body.manifest.variants.map((v: { width: number }) => v.width)).toEqual([400])
+    const variant = await readFile(join(testDir, 'assets', body.manifest.variants[0].path))
+    const meta = await sharp(variant).metadata()
+    expect(meta.format).toBe('gif')
+    expect(meta.width).toBe(400)
+  })
+
+  it('writes no variants for a 600 px animated GIF', async () => {
+    const { app } = buildApp()
+    const bytes = await sharp([await gifFrame(255), await gifFrame(0)], { join: { animated: true } })
+      .gif()
+      .toBuffer()
+
+    const res = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({
+        file: { name: 'spinner.gif', bytes: new Uint8Array(bytes), type: 'image/gif' },
+        name: 'spinner',
+      }),
+    })
+
+    expect(res.status).toBe(201)
+    const body = await res.json()
+    expect(body.manifest.animated).toBe(true)
+    expect(body.manifest.variants ?? []).toEqual([])
+  })
 })
+
+async function gifFrame(red: number): Promise<Buffer> {
+  return sharp({ create: { width: 600, height: 20, channels: 3, background: { r: red, g: 0, b: 0 } } })
+    .gif()
+    .toBuffer()
+}
 
 describe('GET /api/assets', () => {
   it('returns an empty array when the target has no assets', async () => {
