@@ -14,7 +14,8 @@ import { Hono } from 'hono'
 import { createServer } from '../src/serve.js'
 import { createWorker } from '../src/workers/cloudflare-r2.js'
 import { assetServeRoutes } from '../src/assets/serve-route.js'
-import { cloudflareAdapter } from '../src/transforms/factories.js'
+import { sharpAdapter } from '../src/transforms/factories.js'
+import type { TransformAdapter } from '../src/transforms/adapter.js'
 import { memoryStorage, type MemoryStorage } from './_helpers/memory-storage.js'
 
 const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3, 4, 5])
@@ -48,11 +49,16 @@ describe('ESI gazetta serve (createServer)', () => {
 
   // #1332: the target's transforms adapter decides the cache headers.
   it("applies the target's transforms cache policy", async () => {
-    const res = await createServer({
-      storage: seededStorage(),
-      transforms: cloudflareAdapter({ zone: 'cdn.example.com' }),
-    }).request('/assets/hero-a3b2c1d4.jpg')
+    // Both shipped adapters return the same policy, so a stub with its own
+    // policy shows the served target's adapter is the one read.
+    const transforms: TransformAdapter = {
+      ...sharpAdapter(),
+      name: 'stub',
+      cachePolicy: () => ({ cacheControl: 'public, max-age=60', vary: 'Accept' }),
+    }
+    const res = await createServer({ storage: seededStorage(), transforms }).request('/assets/hero-a3b2c1d4.jpg')
     expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60')
     expect(res.headers.get('vary')).toBe('Accept')
   })
 
