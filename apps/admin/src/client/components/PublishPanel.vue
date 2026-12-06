@@ -266,17 +266,19 @@ async function undoPublish(targetName: string) {
 
 async function handlePublishClick() {
   if (!canPublish.value || publishing.value || auditing.value) return
-  // Production confirmation: same as before, runs before audit.
-  if (needsConfirm.value && !confirming.value) {
-    confirming.value = true
-    return
-  }
   // If we're currently displaying audit issues, the click is the
   // "Continue" affordance — proceed directly to the publish stream
-  // with whatever warns the user has acknowledged.
+  // with whatever warns the user has acknowledged. The production
+  // confirmation was already given before this audit ran.
   if (auditState.value) {
     if (blockingIssueTotal.value > 0) return
     await runPublish({ skipAudit: true })
+    return
+  }
+  // Production confirmation runs before the audit; confirming calls
+  // back into this function, which then runs the audit.
+  if (needsConfirm.value && !confirming.value) {
+    confirming.value = true
     return
   }
   // First click: run the audit pre-flight. If it surfaces error-severity
@@ -294,6 +296,7 @@ async function handlePublishClick() {
     const state = await runPrePublishAudit(items, dests)
     const hasBlockingIssues = state.some(t => t.issues.some(i => i.severity === 'error'))
     if (hasBlockingIssues) {
+      confirming.value = false
       auditState.value = state
       return
     }
@@ -708,9 +711,10 @@ function envClass(env: string | undefined): string {
           :label="`Yes, publish to ${productionDestinations.map(t => t.name).join(', ')}`"
           :icon="TriangleAlert"
           severity="danger"
-          :loading="publishing"
+          :loading="publishing || auditing"
+          :disabled="publishing || auditing"
           data-testid="publish-panel-confirm-prod"
-          @click="() => runPublish()"
+          @click="handlePublishClick"
         />
       </template>
     </template>
