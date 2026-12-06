@@ -97,7 +97,7 @@ describe('useArchiveStore — confirmArchive', () => {
     expect(init.body).toBeUndefined()
   })
 
-  it('transitions to error on 409 and exposes the error message', async () => {
+  it('stays in the archive dialog on 409 and exposes the error message', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: false,
       status: 409,
@@ -107,7 +107,7 @@ describe('useArchiveStore — confirmArchive', () => {
     store.askArchive(live)
     const ok = await store.confirmArchive({})
     expect(ok).toBe(false)
-    expect(store.status).toBe('error')
+    expect(store.status).toBe('archive-confirming')
     expect(store.errorMessage).toContain('409')
     expect(store.errorMessage).toContain('live refs exist')
   })
@@ -197,7 +197,7 @@ describe('useArchiveStore — confirmPurge', () => {
     store.askPurge(live)
     const ok = await store.confirmPurge()
     expect(ok).toBe(false)
-    expect(store.status).toBe('error')
+    expect(store.status).toBe('purge-confirming')
     expect(store.errorMessage).toContain('archive it first')
   })
 })
