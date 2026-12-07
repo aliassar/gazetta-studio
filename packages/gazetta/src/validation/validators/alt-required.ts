@@ -62,8 +62,10 @@ export const altRequired: Validator = {
   },
 }
 
+/** Array indices are left out, so a gap that moves in its array stays the same gap; the asset tells references apart, as in `--base`. */
 function issueKey(issue: Issue): string {
-  return JSON.stringify([issue.contentPath ?? '', issue.field ?? '', issue.subject ?? ''])
+  const noIndex = (path: string | undefined) => (path ?? '').replace(/\[\d+\]/g, '[]')
+  return JSON.stringify([noIndex(issue.contentPath), noIndex(issue.field), issue.subject ?? ''])
 }
 
 /** The item's own template and content, then every inline component. */

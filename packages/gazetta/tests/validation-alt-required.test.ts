@@ -211,4 +211,13 @@ describe('altRequired on inline components and save-delta scope (#1347)', () => 
     const after: PageManifest = { ...before, components: [{ name: 'x', template: 'banner', content: {} }] }
     expect(await altRequired.validate(saveDelta(before, after, noAlt()))).toEqual([])
   })
+
+  it('passes a save that shifts an existing gap in an array (Seer on #1962)', async () => {
+    const before: PageManifest = { template: 'gallery', content: { slides: [{ image: { _asset: 'one' } }] } }
+    const after: PageManifest = {
+      template: 'gallery',
+      content: { slides: [{ image: { _asset: 'two', alt: 'Two' } }, { image: { _asset: 'one' } }] },
+    }
+    expect(await altRequired.validate(saveDelta(before, after, memoryStorage()))).toEqual([])
+  })
 })
