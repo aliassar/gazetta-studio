@@ -1,7 +1,8 @@
 /**
  * altRequired validator (Validation Cut 3).
  *
- * Walks the page/fragment's template schema, finds fields declared as
+ * Walks the template schema of the page/fragment and each inline component,
+ * finds fields declared as
  * `embeddedAsset({ altRequired: true })`, then for each `_asset` reference
  * in content at those paths verifies that the **resolved alt** is non-null.
  *
@@ -25,6 +26,7 @@
 import { z } from 'zod'
 import { loadTemplate } from '../../template-loader.js'
 import type { FragmentManifest, PageManifest, StorageProvider } from '../../types.js'
+import { componentsOf } from '../touched-components.js'
 import type { Issue, Validator, ValidatorInput } from '../types.js'
 import { findAltRequiredPaths, readEntriesAtPath } from '../alt-required-walker.js'
 
@@ -45,47 +47,72 @@ export const altRequired: Validator = {
   async validate(input: ValidatorInput): Promise<Issue[]> {
     const { scope, site, storage } = input
     if (scope.kind !== 'save-delta' && scope.kind !== 'background') return []
-    const manifest = scope.kind === 'save-delta' ? scope.after : scope.manifest
-
     const templatesDir = site.templatesDir
     if (!templatesDir) return []
-    if (!manifest.template) return []
+    const itemPath = scope.item.itemPath
 
-    const tpl = await tryLoadTemplate(storage, templatesDir, manifest.template)
-    if (!tpl) return [] // template missing — referenced-template-exists handles it
+    if (scope.kind === 'background') return await checkManifest(itemPath, scope.manifest, storage, templatesDir)
 
-    const jsonSchema = await safeToJsonSchema(tpl.schema)
-    if (!jsonSchema) return []
+    // Save-delta reports only gaps this save introduces: a gap the stored
+    // manifest already had belongs to the background scan.
+    const after = await checkManifest(itemPath, scope.after, storage, templatesDir)
+    if (after.length === 0 || !scope.before) return after
+    const existing = new Set((await checkManifest(itemPath, scope.before, storage, templatesDir)).map(issueKey))
+    return after.filter(i => !existing.has(issueKey(i)))
+  },
+}
 
-    const requiredPaths = findAltRequiredPaths(jsonSchema)
-    if (requiredPaths.length === 0) return []
+function issueKey(issue: Issue): string {
+  return JSON.stringify([issue.contentPath ?? '', issue.field ?? '', issue.subject ?? ''])
+}
 
-    const issues: Issue[] = []
-    for (const path of requiredPaths) {
-      for (const entry of readEntriesAtPath(manifest.content, path)) {
+/** The item's own template and content, then every inline component. */
+async function checkManifest(
+  itemPath: string,
+  manifest: PageManifest | FragmentManifest,
+  storage: StorageProvider,
+  templatesDir: string,
+): Promise<Issue[]> {
+  const issues: Issue[] = []
+  const altPaths = new Map<string, string[]>()
+  for (const c of componentsOf(manifest)) {
+    let paths = altPaths.get(c.template)
+    if (!paths) {
+      paths = await requiredAltPaths(storage, templatesDir, c.template)
+      altPaths.set(c.template, paths)
+    }
+    for (const path of paths) {
+      for (const entry of readEntriesAtPath(c.content, path)) {
         const ref = entry.value as AssetRef | null | undefined
         if (!ref || typeof ref !== 'object' || !ref._asset) continue
-        if (typeof ref.alt === 'string' && ref.alt.length > 0) continue // per-ref override satisfies
-        // Per-ref alt is empty string ('') means decorative — also valid.
-        if (ref.alt === '') continue
-        const fallback = await readAssetAlt(storage, ref._asset)
-        if (typeof fallback === 'string') continue // asset default satisfies
+        // A per-reference alt satisfies it, '' (decorative) included.
+        if (typeof ref.alt === 'string') continue
+        if (typeof (await readAssetAlt(storage, ref._asset)) === 'string') continue
+        const at = c.path ? `${c.path} → ${entry.path}` : entry.path
         issues.push({
           validator: 'altRequired',
           severity: 'error',
           message:
-            `Asset "${ref._asset}" referenced at "${entry.path}" requires alt text. ` +
+            `Asset "${ref._asset}" referenced at "${at}" requires alt text. ` +
             `Set alt on the reference, or set the asset's default alt.`,
-          itemPath: scope.item.itemPath,
-          // The reference's own path and asset, so `--base` tells two
-          // references in one array field apart (#1756).
-          contentPath: entry.path,
+          itemPath,
+          // The item's own content keeps the field path as contentPath;
+          // a component reports its name path, with the field beside it.
+          // Path and asset tell two references apart for `--base` (#1756).
+          ...(c.path ? { contentPath: c.path, field: entry.path } : { contentPath: entry.path }),
           subject: ref._asset,
         })
       }
     }
-    return issues
-  },
+  }
+  return issues
+}
+
+async function requiredAltPaths(storage: StorageProvider, templatesDir: string, name: string): Promise<string[]> {
+  const tpl = await tryLoadTemplate(storage, templatesDir, name)
+  if (!tpl) return [] // template missing — referenced-template-exists handles it
+  const jsonSchema = await safeToJsonSchema(tpl.schema)
+  return jsonSchema ? findAltRequiredPaths(jsonSchema) : []
 }
 
 async function tryLoadTemplate(
