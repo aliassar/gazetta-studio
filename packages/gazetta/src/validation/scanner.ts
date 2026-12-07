@@ -245,6 +245,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
           site,
           cache,
           templatesDir: siteOptions.templatesDir,
+          locale: item.locale,
         })
         return out?.html ?? null
       },
@@ -263,22 +264,14 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
 
     const seen = new Set<string>()
     for (const entry of allPageEntries(site)) {
-      const item: SavedItem = {
-        kind: 'page',
-        name: entry.name,
-        itemPath: itemPathFor('page', entry.page.dir, entry.locale),
-      }
+      const item = savedItemFor('page', entry.name, entry.page.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
       await validateItem(site, item, entry.page)
       scanned++
     }
     for (const entry of allFragmentEntries(site)) {
-      const item: SavedItem = {
-        kind: 'fragment',
-        name: entry.name,
-        itemPath: itemPathFor('fragment', entry.fragment.dir, entry.locale),
-      }
+      const item = savedItemFor('fragment', entry.name, entry.fragment.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
       await validateItem(site, item, entry.fragment)
@@ -358,11 +351,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       // the cache. Fragments are left out: they have no rendered links.
       const live = new Set<string>()
       for (const entry of allPageEntries(site)) {
-        const item: SavedItem = {
-          kind: 'page',
-          name: entry.name,
-          itemPath: itemPathFor('page', entry.page.dir, entry.locale),
-        }
+        const item = savedItemFor('page', entry.name, entry.page.dir, entry.locale)
         live.add(item.itemPath)
         if (done.has(item.itemPath)) continue
         done.add(item.itemPath)
@@ -402,6 +391,25 @@ function itemPathFor(kind: 'page' | 'fragment', dir: string, locale?: string): s
   const base = kind === 'page' ? 'page' : 'fragment'
   const ext = locale ? `${base}.${locale}.json` : `${base}.json`
   return `${dir}/${ext}`
+}
+
+/**
+ * The scanned item for one language version. A translation carries its
+ * locale, so the validators get its own manifest and rendered HTML rather
+ * than the default language's (#1921).
+ */
+function savedItemFor(kind: 'page' | 'fragment', name: string, dir: string, locale?: string): SavedItem {
+  return { kind, name, itemPath: itemPathFor(kind, dir, locale), ...(locale ? { locale } : {}) }
+}
+
+/** The default version of a page or fragment and every translation of it. */
+function languageVersions(site: Site, kind: 'page' | 'fragment', name: string): SavedItem[] {
+  const item = kind === 'page' ? site.pages.get(name) : site.fragments.get(name)
+  if (!item) return []
+  const out = [savedItemFor(kind, name, item.dir)]
+  const variants = (kind === 'page' ? site.pageLocales : site.fragmentLocales).get(name)?.locales
+  for (const locale of variants?.keys() ?? []) out.push(savedItemFor(kind, name, item.dir, locale))
+  return out
 }
 
 /**
@@ -461,21 +469,13 @@ async function targetsForCause(
   if (cause.kind === 'manifest') return [cause.item]
 
   if (cause.kind === 'fragment') {
-    // Affected: the fragment itself + every page/fragment that references it.
-    const out: SavedItem[] = []
-    const frag = site.fragments.get(cause.name)
-    if (frag) {
-      out.push({ kind: 'fragment', name: cause.name, itemPath: `${frag.dir}/fragment.json` })
-    }
+    // Affected: the fragment itself + every page/fragment that references it,
+    // in every language: a fragment save may be a translation, and each
+    // language version of a dependent renders with its own fragment version.
+    const out: SavedItem[] = languageVersions(site, 'fragment', cause.name)
     const dependents = await findDependentsFromSidecars(contentRoot, { fragment: cause.name })
-    for (const pageName of dependents.pages) {
-      const page = site.pages.get(pageName)
-      if (page) out.push({ kind: 'page', name: pageName, itemPath: `${page.dir}/page.json` })
-    }
-    for (const fragName of dependents.fragments) {
-      const f = site.fragments.get(fragName)
-      if (f) out.push({ kind: 'fragment', name: fragName, itemPath: `${f.dir}/fragment.json` })
-    }
+    for (const pageName of dependents.pages) out.push(...languageVersions(site, 'page', pageName))
+    for (const fragName of dependents.fragments) out.push(...languageVersions(site, 'fragment', fragName))
     return out
   }
 
@@ -486,7 +486,7 @@ async function targetsForCause(
     // typical scans are <1s thanks to cache hits).
     const out: SavedItem[] = []
     for (const entry of allPageEntries(site)) {
-      out.push({ kind: 'page', name: entry.name, itemPath: itemPathFor('page', entry.page.dir, entry.locale) })
+      out.push(savedItemFor('page', entry.name, entry.page.dir, entry.locale))
     }
     return out
   }
@@ -495,7 +495,12 @@ async function targetsForCause(
   return []
 }
 
+/** The manifest an item names: a translation's own file when it carries a locale. */
 function manifestForItem(site: Site, item: SavedItem): PageManifest | FragmentManifest | null {
+  if (item.locale) {
+    const variants = item.kind === 'page' ? site.pageLocales : site.fragmentLocales
+    return variants.get(item.name)?.locales.get(item.locale) ?? null
+  }
   if (item.kind === 'page') return site.pages.get(item.name) ?? null
   return site.fragments.get(item.name) ?? null
 }

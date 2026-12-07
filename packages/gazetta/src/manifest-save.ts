@@ -712,7 +712,12 @@ export async function finishSave(
   if (input.scanner) {
     const cause: RescanCause = input.scannerCause ?? {
       kind: 'manifest',
-      item: { kind: input.kind, name: input.name, itemPath: input.manifestPath },
+      item: {
+        kind: input.kind,
+        name: input.name,
+        itemPath: input.manifestPath,
+        ...(input.locale ? { locale: input.locale } : {}),
+      },
     }
     void input.scanner.rescan(cause)
   }
