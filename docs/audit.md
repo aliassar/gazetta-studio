@@ -302,6 +302,8 @@ When `recordSourceIp` is enabled, Gazetta extracts the client IP using the auth 
 
 Each proxy appends the address it received the request from to `X-Forwarded-For`, so with `trustedProxyCount` proxies in front of the admin (default 1) the client is that many entries from the right; entries further left came from the client and are ignored.
 
+A row for a request with no verified identity (actor `unknown`), such as the `unauthenticated` event the capability check records for a write with no credential, records the connection's address whatever the trust mode, as [refused sign-ins](#refused-sign-ins) do: nothing has checked who sent the request, so its forwarding headers could have been written by the sender.
+
 When the configured header is missing, or `X-Forwarded-For` has fewer entries than `trustedProxyCount` (proxy misconfiguration), `sourceIp` is omitted from the event entirely — explicitly absent is more honest than `'[unparseable]'`.
 
 ### Pseudonymization

@@ -31,6 +31,7 @@ import type { SourceIpExtractionContext, SourceIpMode } from './source-ip.js'
 import type { UserAgentMode } from './user-agent.js'
 import type { AuditFailureLogger, RecordResult } from './recorder.js'
 import type { Principal } from '../auth/index.js'
+import { UNKNOWN_ACTOR_ID } from '../auth/providers/none.js'
 import { recordToAll } from './recorder.js'
 import { pseudonymizeActor } from './pseudonymize.js'
 import { extractSourceIp, processSourceIp } from './source-ip.js'
@@ -120,9 +121,13 @@ export function createAuditContext(opts: AuditContextOptions): AuditContext {
 
       // Source IP — extract per trust mode, then process per
       // operator's mode. Both are pure functions; either step
-      // returns null → omit the field.
+      // returns null → omit the field. Forwarding headers are trusted
+      // only when the identity provider verified who sent the request;
+      // on an anonymous request the sender may have written them, so
+      // the row records the connection's address, as on sign-in rows.
+      const anonymous = opts.principal.id === UNKNOWN_ACTOR_ID && opts.principal.role === 'unknown'
       const sourceIpCtx: SourceIpExtractionContext = {
-        trustMode: opts.trustMode ?? opts.principal.trustMode,
+        trustMode: anonymous ? 'none' : (opts.trustMode ?? opts.principal.trustMode),
         headers: opts.headers,
         peerIp: opts.peerIp,
         trustedProxyCount: opts.trustedProxyCount,

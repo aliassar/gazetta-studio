@@ -49,7 +49,20 @@ const ADMIN_HEADERS = {
   'X-Forwarded-Groups': 'admins',
 }
 
-function buildApp(): { app: Hono; sourceStorage: MemoryStorage } {
+const FORWARDED_USER_AUTH = {
+  trust: 'forwarded-user',
+  trustedProxies: ['10.0.0.0/8'],
+  roleMapping: {
+    claim: 'groups',
+    map: { admins: 'admin', viewers: 'viewer' },
+    defaultRole: 'editor',
+  },
+}
+
+function buildApp(
+  auth: Record<string, unknown> = FORWARDED_USER_AUTH,
+  audit?: Record<string, unknown>,
+): { app: Hono; sourceStorage: MemoryStorage } {
   const sourceStorage = memoryStorage()
   sourceStorage.seed({
     'pages/home/page.json': JSON.stringify({
@@ -68,17 +81,7 @@ function buildApp(): { app: Hono; sourceStorage: MemoryStorage } {
     manifest: {
       name: 'test-site',
       targets: targetConfigs,
-      admin: {
-        auth: {
-          trust: 'forwarded-user',
-          trustedProxies: ['10.0.0.0/8'],
-          roleMapping: {
-            claim: 'groups',
-            map: { admins: 'admin', viewers: 'viewer' },
-            defaultRole: 'editor',
-          },
-        },
-      },
+      admin: { auth, ...(audit ? { audit } : {}) },
     },
   })
   const app = createAdminApp({
@@ -199,5 +202,66 @@ describe('capability denial audit records (#1192)', { timeout: 30000 }, () => {
 
     const events = await auditLog(app)
     expect(events.filter(e => e.outcome === 'forbidden' || e.outcome === 'unauthenticated')).toHaveLength(0)
+  })
+})
+
+const RAW_SOURCE_IP = { provider: 'history', recordSourceIp: 'raw' }
+
+/** The events the history provider stored, read straight from storage. */
+function storedEvents(storage: MemoryStorage): Array<Record<string, unknown>> {
+  return [...storage.dump()]
+    .filter(([k]) => k.startsWith('.gazetta/audit/'))
+    .flatMap(([, v]) => Buffer.from(v).toString().split('\n').filter(Boolean))
+    .map(line => JSON.parse(line) as Record<string, unknown>)
+}
+
+/** An anonymous save, sent straight to the admin from 203.0.113.7. */
+function anonymousSave(app: Hono, headers: Record<string, string>) {
+  return app.request(
+    '/api/v1/pages/home',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ content: { title: 'Hi' } }),
+    },
+    fromConnection('203.0.113.7'),
+  )
+}
+
+describe('an anonymous request records the connection address (#1904)', { timeout: 30000 }, () => {
+  // No identity provider accepted these requests, so the sender may
+  // have written the forwarding headers: the row records the connection.
+  it('ignores a forged Cf-Connecting-IP on cloudflare-access', async () => {
+    const { app, sourceStorage } = buildApp({ trust: 'cloudflare-access', teamDomain: 'acme' }, RAW_SOURCE_IP)
+
+    const res = await anonymousSave(app, { 'Cf-Connecting-IP': '6.6.6.6' })
+    expect(res.status).toBe(401)
+
+    const denied = storedEvents(sourceStorage).filter(e => e.action === 'save' && e.outcome === 'unauthenticated')
+    expect(denied.map(e => e.sourceIp)).toEqual(['203.0.113.7'])
+  })
+
+  it('ignores a forged X-Forwarded-For on forwarded-user with allowAnyOrigin', async () => {
+    const { app, sourceStorage } = buildApp({ trust: 'forwarded-user', allowAnyOrigin: true }, RAW_SOURCE_IP)
+
+    const res = await anonymousSave(app, { 'X-Forwarded-For': '6.6.6.6' })
+    expect(res.status).toBe(401)
+
+    const denied = storedEvents(sourceStorage).filter(e => e.action === 'save' && e.outcome === 'unauthenticated')
+    expect(denied.map(e => e.sourceIp)).toEqual(['203.0.113.7'])
+  })
+
+  it("still records a verified user's address from the trust mode's header", async () => {
+    const { app, sourceStorage } = buildApp(FORWARDED_USER_AUTH, RAW_SOURCE_IP)
+
+    const res = await app.request(
+      '/api/v1/pages/home',
+      { method: 'DELETE', headers: { ...EDITOR_HEADERS, 'X-Forwarded-For': '198.51.100.4' } },
+      FROM_PROXY,
+    )
+    expect(res.status).toBe(403)
+
+    const denied = storedEvents(sourceStorage).filter(e => e.action === 'delete' && e.outcome === 'forbidden')
+    expect(denied.map(e => e.sourceIp)).toEqual(['198.51.100.4'])
   })
 })
