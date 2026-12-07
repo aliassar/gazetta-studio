@@ -3,10 +3,6 @@
 How Gazetta delivers asset images to browsers — what the default does,
 when to switch to a CDN-side resizer, and how to plug in your own.
 
-For the design model and `TransformAdapter` interface contract, see
-[`.claude/rules/design-media.md`](../.claude/rules/design-media.md) →
-"Transform adapters."
-
 ## What an adapter does
 
 Every target has a transform adapter. The adapter owns three coupled
@@ -33,7 +29,7 @@ return.
 | Adapter | Primary URL | `srcset` | Cache policy | Use when |
 |---|---|---|---|---|
 | **`sharp` (default)** | `/assets/hero-{hash}.jpg` (root-relative, even when the target sets `siteUrl`) | Pre-generated ladder from manifest variants | `public, max-age=31536000, immutable` | You're the image origin; sharp ran at upload to generate variants |
-| **`cloudflare`** | `https://{zone}/cdn-cgi/image/format=auto/{siteUrl}/assets/hero-{hash}.jpg` | On-the-fly width variants via `width=N` param | `public, max-age=31536000, immutable` | Cloudflare in front of your origin and you want format-auto (AVIF/WebP/JPEG per browser) without storing 3× the bytes |
+| **`cloudflare`** | `https://{zone}/cdn-cgi/image/format=auto/{siteUrl}/assets/hero-{hash}.jpg` | On-the-fly width variants via `width=N` param | `public, max-age=31536000, immutable` | Cloudflare is in front of your site and you want AVIF/WebP/JPEG chosen per browser |
 
 ### Default behavior: `sharp`
 
@@ -49,11 +45,17 @@ so a staging copy of the site loads its own images.
 import { defineSite, r2Storage } from 'gazetta'
 
 export default defineSite({
+  name: 'My Site',
   targets: {
     production: {
       environment: 'production',
-      storage: r2Storage({ bucket: 'site-prod' }),
-      siteUrl: 'https://cdn.example.com',
+      storage: r2Storage({
+        accountId: process.env.R2_ACCOUNT_ID!,
+        bucket: 'site-prod',
+        accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+      }),
+      siteUrl: 'https://example.com',
       // transforms: not declared → sharp adapter is used
     },
   },
@@ -62,22 +64,33 @@ export default defineSite({
 
 ### Switching to `cloudflare`
 
-Cloudflare's image-resizing service generates variants on demand at
-the edge. Origin stores one byte set; the CDN serves
-format-negotiated, width-resized derivatives. The target must set
-`siteUrl`: Cloudflare fetches the original bytes from
-`{siteUrl}/assets/…`. Without it, loading `site.config.ts` fails with a
-message naming the target.
+Cloudflare's image transformations resize and convert images at the
+edge: the CDN serves format-negotiated, width-resized copies of the
+original. Uploads still store the sharp variant ladder whatever the
+target's adapter, so switching back later needs no re-upload; pages
+rendered with `cloudflare` just don't link to those files.
+
+The target must set `siteUrl` to an absolute `http(s)` URL: Cloudflare
+fetches the original bytes from `{siteUrl}/assets/…`. Without it,
+loading `site.config.ts` fails with a message naming the target. The
+adapter doesn't depend on the storage: any storage the site is served
+from works.
 
 ```ts
 // site.config.ts
 import { defineSite, r2Storage, cloudflareAdapter } from 'gazetta'
 
 export default defineSite({
+  name: 'My Site',
   targets: {
     production: {
       environment: 'production',
-      storage: r2Storage({ bucket: 'site-prod' }),
+      storage: r2Storage({
+        accountId: process.env.R2_ACCOUNT_ID!,
+        bucket: 'site-prod',
+        accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+      }),
       siteUrl: 'https://cdn.example.com',
       transforms: cloudflareAdapter({
         zone: 'cdn.example.com',
@@ -86,6 +99,19 @@ export default defineSite({
   },
 })
 ```
+
+Before publishing with it, set up Cloudflare
+([transform images](https://developers.cloudflare.com/images/transform-images/)):
+
+- Enable transformations on the zone (Images > Transformations in the
+  dashboard). Until then, `/cdn-cgi/image/` URLs don't resize.
+- By default Cloudflare only transforms images from the same zone. If
+  `siteUrl` is on a different host than `zone`, allow it as a source in
+  the zone's transformation settings.
+- Check your plan's limits: transformations are billed per unique
+  transformation per month, and a Free plan zone gets 5,000 a month,
+  after which new ones fail with error 9422
+  ([pricing](https://developers.cloudflare.com/images/pricing/)).
 
 URLs become:
 
@@ -108,10 +134,10 @@ adapter sets no `Vary` header.
 
 | Property | `sharp` | `cloudflare` |
 |---|---|---|
-| Storage cost | 5× per image (1 default + 4 variants × widths) | 1× per image |
+| Stored files per image | Original plus up to 4 smaller widths | The same: uploads write the ladder either way |
 | Egress | Origin per request | Cloudflare's edge caches everything |
 | Format auto-negotiation | No (fixed at upload) | Yes (AVIF/WebP/JPEG per Accept) |
-| Per-request cost | Free (origin reads) | Cloudflare Image Resizing pricing |
+| Transformation cost | None | Cloudflare bills each unique transformation per month |
 | Works without Cloudflare | Yes | No |
 | Predictable URLs | Yes | Yes (URL shape is documented) |
 | Origin bandwidth | Browsers fetch from origin (or origin CDN) | Browsers fetch from Cloudflare; origin reads only on cache miss |
@@ -125,8 +151,8 @@ adapter sets no `Vary` header.
 **Use cloudflare when:**
 - You're on Cloudflare anyway
 - You want automatic AVIF/WebP/JPEG selection
-- You don't want to store the variant ladder
-- You're willing to pay Cloudflare's image-resizing per-request pricing
+- You want widths and formats chosen at the edge rather than at upload
+- Your plan's transformation allowance covers your images
 
 ## When variants are skipped
 
@@ -134,24 +160,21 @@ Both adapters skip the variant ladder for:
 
 - **Vector formats (SVG)** — they scale on the browser; a width ladder
   is meaningless. `srcset` is `null`.
-- **Animated images** (GIF, animated WebP/AVIF) with `sharp` — the
-  variant generator doesn't preserve animation. `srcset` is `null`;
+- **Animated GIFs** with `sharp` — the variant generator doesn't
+  preserve animation. `srcset` is `null`;
   templates render the original bytes. The `cloudflare` adapter keeps
   the srcset for animated GIFs: Cloudflare resizes them and keeps the
   frames.
-- **Images smaller than the smallest target width** — sharp's variants
-  array would be empty. `srcset` is `null`.
+- **Images narrower than 400 pixels** — no width in the ladder is
+  smaller than the image. `srcset` is `null`.
 
-## Future adapters
+Single-frame GIFs, JPEGs and PNGs get the ladder. Audio gets no `srcset`.
 
-The `TransformAdapter` interface is designed for additive growth.
-Three are tracked for future ship:
+## Other adapters
 
-| Adapter | When | Status |
-|---|---|---|
-| **`imgproxy`** | Self-hosted users wanting on-the-fly resize without Cloudflare | v1.5 — validates HMAC-signed URL contract |
-| **`cloudinary`** | Cloudinary customers | Community-contributed |
-| **`imgix`** | Imgix customers | Community-contributed |
+Only `sharp` and `cloudflare` ship. Adapters for imgproxy (self-hosted
+resizing with signed URLs), Cloudinary and imgix are ideas, with no
+issue tracking them yet.
 
 ### Writing your own adapter
 
@@ -174,13 +197,16 @@ interface AssetUrlInput {
   name: string
   hash: string
   ext: string
-  selector: Selector | null      // locale + theme override identifier
+  selector: { locale?: string; theme?: string } | null  // which language or theme version, null for the default
   siteUrl?: string               // the target's siteUrl
-  variants: readonly AssetVariant[]
+  variants: readonly { width: number; path: string; size: number }[]
   width: number | null
   height: number | null
 }
 ```
+
+`TransformAdapter`, `AssetUrlInput` and `CachePolicy` are exported
+from `gazetta` as types.
 
 An adapter that needs an absolute URL reads `siteUrl`; one that
 serves root-relative URLs ignores it, as sharp does. There is no hook
@@ -208,28 +234,32 @@ Adapters are per target. You can run `local` and `staging` with
 sharp, `production` with cloudflare:
 
 ```ts
-import { filesystemStorage, r2Storage, cloudflareAdapter } from 'gazetta'
+// site.config.ts
+import { defineSite, filesystemStorage, cloudflareAdapter } from 'gazetta'
 
-targets: {
-  local: {
-    storage: filesystemStorage(),
-    editable: true,
-    // sharp default
-  },
+export default defineSite({
+  name: 'My Site',
+  targets: {
+    local: {
+      storage: filesystemStorage(),
+      editable: true,
+      // sharp default
+    },
 
-  staging: {
-    environment: 'staging',
-    storage: r2Storage({ bucket: 'site-staging' }),
-    // sharp default
-  },
+    staging: {
+      environment: 'staging',
+      storage: filesystemStorage({ path: './dist/staging' }),
+      // sharp default
+    },
 
-  production: {
-    environment: 'production',
-    storage: r2Storage({ bucket: 'site-prod' }),
-    siteUrl: 'https://example.com',
-    transforms: cloudflareAdapter({ zone: 'example.com' }),
+    production: {
+      environment: 'production',
+      storage: filesystemStorage({ path: './dist/production' }),
+      siteUrl: 'https://example.com',
+      transforms: cloudflareAdapter({ zone: 'example.com' }),
+    },
   },
-}
+})
 ```
 
 The publish pipeline pushes the same bytes to all targets and renders
@@ -242,9 +272,9 @@ adapter, and `gazetta dev` from the editing target's.
 Hash-in-path means URLs change whenever bytes change — `hero-a3b2c1d4.jpg`
 is a different URL from `hero-d5e6f7a8.jpg`. Cache invalidation is
 automatic: replace bytes → new hash → new URL → new cache entry.
-Browsers and CDNs that have the old URL cached will keep serving it
-(harmless — those URLs still resolve to valid bytes during the
-retention window) until the new hash propagates through your content.
+Browsers and CDNs that have the old URL cached keep it, which is
+harmless: pages point at the old URL only until they're published
+again with the new one.
 
 No cache purging. No query strings. No `?v=2` tricks.
 
@@ -252,10 +282,10 @@ No cache purging. No query strings. No `?v=2` tricks.
 
 ### Why not just use Cloudflare Pages / Vercel Image / Astro Image?
 
-Those are framework- or host-specific. Gazetta runs on any WinterTC
-host (Workers, Deno, Bun, Node) and any storage provider. The
-adapter interface lets you mix-and-match: filesystem storage in
-dev + Cloudflare delivery in prod, or S3 + imgproxy + a custom CDN.
+Those are framework- or host-specific. Gazetta serves sites from the
+Cloudflare worker or Node's `gazetta serve`, on any storage provider,
+and the adapter is chosen per target: filesystem storage in dev and
+Cloudflare delivery in production, for example.
 
 ### What about `format=auto` breaking my CSP?
 
@@ -278,14 +308,11 @@ the new adapter.
 
 Remove the `transforms` block from `site.config.ts` and run
 `gazetta publish <target> --force`. The
-`sharp` adapter is the default and uses the variants that were
-generated at upload time. If those variants were never generated
-(you only ran on cloudflare), run `gazetta assets reindex
---generate-variants` to backfill.
+`sharp` adapter is the default and uses the variants generated at
+upload time, which uploads write whatever the adapter.
 
 ## See also
 
-- [`.claude/rules/design-media.md`](../.claude/rules/design-media.md) — full design model
 - [template-assets.md](template-assets.md) — for template developers
 - [content-assets.md](content-assets.md) — for content authors
 - [migration.md](migration.md) — migrating from string URLs
