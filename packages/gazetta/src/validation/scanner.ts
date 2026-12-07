@@ -159,8 +159,11 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
   // sees a different one re-checks every page with route-reading validators.
   let lastRoutes: string | undefined
 
+  // `routes` is the pass's `routesFingerprint(site)`: computed once per pass,
+  // since doing it per item makes a pass quadratic in the number of pages.
   async function validateItem(
     site: Site,
+    routes: string,
     item: SavedItem,
     manifest: PageManifest | FragmentManifest,
   ): Promise<Issue[]> {
@@ -174,7 +177,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       ...(routeReaders.length === 0
         ? []
         : await runCached(
-            `${cacheKey(item, hash)}:routes:${routesFingerprint(site)}`,
+            `${cacheKey(item, hash)}:routes:${routes}`,
             routeReaders,
             site,
             item,
@@ -260,6 +263,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
   async function fullScanWalk(): Promise<{ site: Site; durationMs: number; scanned: number }> {
     const start = Date.now()
     const site = await loadFreshSite()
+    const routes = routesFingerprint(site)
     let scanned = 0
 
     const seen = new Set<string>()
@@ -267,14 +271,14 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       const item = savedItemFor('page', entry.name, entry.page.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
-      await validateItem(site, item, entry.page)
+      await validateItem(site, routes, item, entry.page)
       scanned++
     }
     for (const entry of allFragmentEntries(site)) {
       const item = savedItemFor('fragment', entry.name, entry.fragment.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
-      await validateItem(site, item, entry.fragment)
+      await validateItem(site, routes, item, entry.fragment)
       scanned++
     }
 
@@ -282,7 +286,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
     for (const path of [...issuesByItem.keys()]) {
       if (!seen.has(path)) issuesByItem.delete(path)
     }
-    lastRoutes = routesFingerprint(site)
+    lastRoutes = routes
 
     return { site, durationMs: Date.now() - start, scanned }
   }
@@ -332,6 +336,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
     }
     const start = Date.now()
     const site = await loadFreshSite()
+    const routes = routesFingerprint(site)
     let scanned = 0
 
     const targets = await targetsForCause(cause, site, contentRoot)
@@ -340,11 +345,10 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       const manifest = manifestForItem(site, target)
       if (!manifest) continue // item disappeared between save and rescan
       done.add(target.itemPath)
-      await validateItem(site, target, manifest)
+      await validateItem(site, routes, target, manifest)
       scanned++
     }
 
-    const routes = routesFingerprint(site)
     if (routes !== lastRoutes) {
       // A page was added, removed or moved, so links on any page may have
       // changed. Re-check every page; only route-reading validators miss
@@ -355,7 +359,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
         live.add(item.itemPath)
         if (done.has(item.itemPath)) continue
         done.add(item.itemPath)
-        await validateItem(site, item, entry.page)
+        await validateItem(site, routes, item, entry.page)
         scanned++
       }
       for (const path of [...issuesByItem.keys()]) {
