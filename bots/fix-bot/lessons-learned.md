@@ -19,8 +19,10 @@ The contract forbids it: tests are the TDD spec; the exercise is
 separate, throwaway proof.
 
 **What Agent A should do:**
-- For UI bugs, drive the real admin: `gazetta dev` on a temp copy
-  of `examples/starter` plus a throwaway Playwright script. Report
+- For UI bugs, drive the real admin: run `npm run build`, then
+  `gazetta dev` on a temp copy of `examples/starter` under the
+  repo's `.tmp/` (outside the workspace its imports don't resolve),
+  plus a throwaway Playwright script. Report
   the observed output before and after, then delete the `tmp-` file.
 - Always emit `Mode:`, `Runtime exercise:` and `Wider suite:` with
   pass/total, rerunning the full suite after the last source edit.
@@ -73,9 +75,10 @@ A unit-level fix can leave the produced artifact broken downstream.
 
 **Cited:** #1185, #1252.
 
-A stale `dist/` made new CLI tests pass on unfixed code. Run
-`npm run build` before the revert check on anything that spawns the
-CLI.
+A stale `dist/` made new CLI tests pass on unfixed code. In the
+revert check on anything that spawns the CLI, run `npm run build`
+after reverting the fix and again after restoring it, so `dist/`
+matches the source each run tests.
 
 ### The issue's claim may not match the code
 
