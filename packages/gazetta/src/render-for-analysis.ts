@@ -31,6 +31,7 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { access, readFile } from 'node:fs/promises'
+import { isArchived } from './archive-helpers.js'
 import type { AdminCache } from './cache/types.js'
 import { fragmentHashLookup } from './fragment-hashes.js'
 import { hashManifest } from './hash.js'
@@ -56,8 +57,9 @@ export interface RenderForAnalysisOptions {
 
 /**
  * Render the named page for analysis. Returns null when the item doesn't
- * exist or rendering fails (failures log via `console.warn` but don't throw —
- * validators that depend on output simply skip when output is null).
+ * exist, is archived, or rendering fails (failures log via `console.warn` but
+ * don't throw — validators that depend on output simply skip when output is
+ * null).
  */
 export async function renderPageForAnalysis(
   pageName: string,
@@ -66,6 +68,10 @@ export async function renderPageForAnalysis(
   const { site, cache, templatesDir, locale, theme } = opts
   const page = pageManifestFor(site, pageName, locale)
   if (!page) return null
+  // An archived page publishes an archive marker, not its page, so there's no
+  // HTML for the validators to check. Redirects have no template at all. The
+  // default-language page decides archive state, as publish does.
+  if (isArchived(site.pages.get(pageName) ?? page)) return null
 
   const templateHashes = await computeTemplateHashes(site, templatesDir)
   // Only the assets this page can bake in, not the whole site's (one page per call).
