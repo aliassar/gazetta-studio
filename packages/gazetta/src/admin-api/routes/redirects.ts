@@ -92,7 +92,7 @@ export function redirectRoutes(resolve: SourceContextResolver) {
   const editableTarget = requireEditableTarget(resolve)
   const app = apiApp<AuditEnv>()
 
-  const mount = <P extends '/page-redirects' | '/fragment-redirects'>(path: P, binding: KindBinding) => {
+  const mount = (path: '/page-redirects' | '/fragment-redirects', binding: KindBinding) => {
     const create = createRoute({
       method: 'post',
       path,
