@@ -139,3 +139,76 @@ describe('altRequired validator', () => {
     ])
   })
 })
+
+describe('altRequired on inline components and save-delta scope (#1347)', () => {
+  const noAlt = () =>
+    memoryStorage({
+      'assets/sunset.asset.json': JSON.stringify({ name: 'sunset', kind: 'embedded', alt: null }),
+    })
+  const pageWithHero = (image: Record<string, unknown> | undefined, title = 'Home'): PageManifest => ({
+    template: 'banner',
+    content: { title },
+    components: [{ name: 'hero', template: 'hero', content: image ? { image } : {} }],
+  })
+  const saveDelta = (before: PageManifest | null, after: PageManifest, storage: StorageProvider) => ({
+    ...baseInput(after, storage),
+    scope: { ...baseInput(after, storage).scope, before, after },
+  })
+  const background = (manifest: PageManifest, storage: StorageProvider) => ({
+    ...baseInput(manifest, storage),
+    stage: 'background' as const,
+    scope: {
+      kind: 'background' as const,
+      item: { kind: 'page' as const, name: 'home', itemPath: 'pages/home/page.json' },
+      manifest,
+    },
+  })
+
+  it('checks a required-alt field on an inline component', async () => {
+    const issues = await altRequired.validate(saveDelta(null, pageWithHero({ _asset: 'sunset' }), noAlt()))
+    expect(issues.map(i => [i.contentPath, i.field, i.subject])).toEqual([['hero', 'image', 'sunset']])
+  })
+
+  it('checks nested inline components in the background scan', async () => {
+    const page: PageManifest = {
+      template: 'banner',
+      components: [
+        {
+          name: 'columns',
+          template: 'banner',
+          components: [{ name: 'left', template: 'hero', content: { image: { _asset: 'sunset' } } }],
+        },
+      ],
+    }
+    const issues = await altRequired.validate(background(page, noAlt()))
+    expect(issues.map(i => [i.contentPath, i.field])).toEqual([['columns/left', 'image']])
+  })
+
+  it('save adding the reference to a component fails', async () => {
+    const issues = await altRequired.validate(
+      saveDelta(pageWithHero(undefined), pageWithHero({ _asset: 'sunset' }), noAlt()),
+    )
+    expect(issues).toHaveLength(1)
+  })
+
+  it('save removing the per-reference alt fails', async () => {
+    const issues = await altRequired.validate(
+      saveDelta(pageWithHero({ _asset: 'sunset', alt: 'Sunset' }), pageWithHero({ _asset: 'sunset' }), noAlt()),
+    )
+    expect(issues).toHaveLength(1)
+  })
+
+  it('unrelated save to a page that already had the gap succeeds; background still reports it', async () => {
+    const storage = noAlt()
+    const before = pageWithHero({ _asset: 'sunset' }, 'Old')
+    const after = pageWithHero({ _asset: 'sunset' }, 'New')
+    expect(await altRequired.validate(saveDelta(before, after, storage))).toEqual([])
+    expect(await altRequired.validate(background(after, storage))).toHaveLength(1)
+  })
+
+  it('unrelated save on the page itself keeps a pre-existing top-level gap out of the save', async () => {
+    const before: PageManifest = { template: 'hero', content: { image: { _asset: 'sunset' } } }
+    const after: PageManifest = { ...before, components: [{ name: 'x', template: 'banner', content: {} }] }
+    expect(await altRequired.validate(saveDelta(before, after, noAlt()))).toEqual([])
+  })
+})
