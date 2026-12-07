@@ -196,6 +196,8 @@ Output has no colours when `NO_COLOR` is set or the output isn't a terminal.
 
 Outside CI, every command except `init` loads `.env` and `.env.local` from the site directory and the project root before reading `site.config.ts`. A variable already set in the environment is kept; otherwise the site directory's files win over the project root's, and `.env.local` wins over `.env` in each folder. `site.config.ts` reads them as `process.env.NAME`; see [Targets](./targets.md) for secrets.
 
+Each line is `NAME=value`, with LF or CRLF line endings. An unquoted value ends at a `#` that follows a space or tab (`PORT=8080 # local` is `8080`) and has surrounding spaces trimmed; a `#` with no space before it is kept (`a#b`). A value in single or double quotes is kept as written between them, `#` and spaces included.
+
 ## Exit codes
 
 | Code | Meaning |

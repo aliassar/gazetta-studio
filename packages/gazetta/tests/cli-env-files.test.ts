@@ -57,4 +57,25 @@ describe('loadEnvFiles', () => {
     loadEnvFiles(siteDir, root, env)
     expect(env).toEqual({ A: 'root', B: 'site' })
   })
+
+  it('an unquoted value ends at a # that follows whitespace (#1951)', () => {
+    writeFileSync(join(siteDir, '.env'), 'PORT=8080 # local\nEMPTY= # nothing yet\nHASH=a#b\n')
+    const env: NodeJS.ProcessEnv = {}
+    loadEnvFiles(siteDir, siteDir, env)
+    expect(env).toEqual({ PORT: '8080', EMPTY: '', HASH: 'a#b' })
+  })
+
+  it('a quoted value is kept as written, # included (#1951)', () => {
+    writeFileSync(join(siteDir, '.env'), 'KEY="a # b"\nSINGLE=\'c # d\' # comment\n')
+    const env: NodeJS.ProcessEnv = {}
+    loadEnvFiles(siteDir, siteDir, env)
+    expect(env).toEqual({ KEY: 'a # b', SINGLE: 'c # d' })
+  })
+
+  it('a file with CRLF line endings loads values without \\r (#1951)', () => {
+    writeFileSync(join(siteDir, '.env'), 'R2_SECRET_ACCESS_KEY=secret\r\nQUOTED="value"\r\nPORT=8080 # local\r\n')
+    const env: NodeJS.ProcessEnv = {}
+    loadEnvFiles(siteDir, siteDir, env)
+    expect(env).toEqual({ R2_SECRET_ACCESS_KEY: 'secret', QUOTED: 'value', PORT: '8080' })
+  })
 })
