@@ -13,41 +13,39 @@ Knip flags an exported symbol; grep shows no external consumers,
 but the declaration IS still referenced inside its own file. Drop
 `export` and keep the declaration.
 
-**Signal:** 25 first-attempt approves across 7 runs, by shape:
+**Signal:** 3 first-attempt approves across 2 runs (refs:
+47210051609, 47328576538), by shape:
 
-- Same-file field / parameter / element type (14): `RenderedFile`,
-  `RuntimeCapability`, `CapabilityGap`, `ActionableMutant`,
-  `SpawnLike`, `AssetAdapterResolver`, `DecisionAction`,
-  `CandidateSeverity`, `SkillSeverity`, `SkipRule`, and four
-  `SkipReason` unions in fix-bot / dead-code-watcher /
-  mutation-area-picker / review-bot — each typing their file's
-  `SkipEntry.reason` / `SkipRule.reason` fields.
-- Same-file discriminated-union arm (6): four `CreateFragment*`
-  arms (`Ok`, `LiveConflict`, `ArchivedConflict`, `InvalidMode`)
-  of `CreateFragmentResult`; `ComponentSelection` and
-  `FragmentEditSelection` arms of `EditorSelection`.
-- Runtime const / function with same-file caller (5):
-  `ARCHIVED_NAME_CONFLICT_MODES` (used by same-file
-  `resolveArchivedNameConflict` for `.has()` validation);
-  `DEFAULT_INCLUSION_CONFIG` and `DEFAULT_EVICTION_CONFIG`
-  (default-parameter fallbacks for same-file collectors);
-  `readReviewerLog` (called by same-file `tailReviewerLog` /
-  `pruneReviewerLog`); `cliMain` (called by same-file script-entry
-  IIFE).
+- Same-file field / parameter type (2): `InfoReferenceRow` (field
+  of the exported `InfoOutput`), `ComponentId` (used by
+  `ComponentIdGenerator`).
+- Same-file function caller (1): `branchAreaCandidates` (called by
+  the same file's collector).
 
 **Guidance:** grep the declaring file for internal uses BEFORE
 proposing deletion. The diff is one word (drop `export`); the
 commit message names both what un-exported AND why the
-declaration survives. For Zod findings specifically, check for a
-same-file `z.infer<typeof Schema>` — if the derived type IS
-externally consumed, un-export the schema value while the
-`export type` line stays. Cite recent identical precedents by SHA.
-Four separate bots now carry un-exported `SkipReason` unions on
-the same `SkipEntry.reason` / `SkipRule.reason` shape — this is
-the strongest-supported sub-pattern in the window; cite one when
-the next bot's `SkipReason` surfaces.
+declaration survives ("un-export", not "remove").
 
-## 2. Verify BOTH public-surface paths before proposing removal
+## 2. Barrel re-export with no barrel consumers: delete the re-export, keep the definition
+
+Knip flags a symbol re-exported from a barrel (`audit/index.ts`,
+`alt/suggester.ts`). Consumers already import from the defining
+module, so only the re-export line goes.
+
+**Signal:** 3 first-attempt approves in run 47328576538 and
+47210051609 (refs: 47210051609, 47328576538): `AIInvalidResponseError`
+(re-export from `alt/suggester.ts`, defined in `ai/errors.ts`),
+`SourceIpExtractionContext` and `AuditRetentionConfig` (audit
+barrel; defined in `source-ip.ts` and `retention.ts`).
+
+**Guidance:** confirm the real consumer imports from the defining
+file, not the barrel. Delete the re-export and any import that
+existed only to feed it; leave the definition. When sibling
+symbols stay on the same barrel line, remove only the flagged one
+— reviewers accepted the small asymmetry as harmless.
+
+## 3. Verify BOTH public-surface paths before proposing removal
 
 **Signal:** cited in every approval across the current window.
 
