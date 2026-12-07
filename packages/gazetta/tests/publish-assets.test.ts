@@ -104,6 +104,30 @@ describe('publishAssets', () => {
     expect(targetManifest.variants).toHaveLength(manifest.variants.length)
   })
 
+  it("copies an animated asset's poster to the target", async () => {
+    const sourceStorage = createFilesystemProvider(sourceDir)
+    const targetStorage = createFilesystemProvider(targetDir)
+    const frame = (red: number) =>
+      sharp({ create: { width: 40, height: 20, channels: 3, background: { r: red, g: 0, b: 0 } } })
+        .gif()
+        .toBuffer()
+    const gif = await sharp([await frame(255), await frame(0)], { join: { animated: true } })
+      .gif()
+      .toBuffer()
+    const { manifest } = await seedSourceAsset('spinner', new Uint8Array(gif))
+    expect(typeof manifest.poster).toBe('string')
+    await seedSourcePage('home', { spinner: { _asset: 'spinner' } })
+
+    const result = await publishAssets({
+      sourceRoot: createContentRoot(sourceStorage),
+      targetRoot: createContentRoot(targetStorage),
+      itemNames: ['pages/home'],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(existsSync(join(targetDir, `assets/${manifest.poster}`))).toBe(true)
+  })
+
   it('leaves out the assets it is told to skip, whose files went during the publish (#1632)', async () => {
     const sourceStorage = createFilesystemProvider(sourceDir)
     const targetStorage = createFilesystemProvider(targetDir)

@@ -139,6 +139,51 @@ describe('embedded asset resolution (via walker)', () => {
     expect(resolved.focalPoint).toEqual({ x: 0.3, y: 0.7 })
   })
 
+  it("returns the asset's own focal point when the reference has none", async () => {
+    const ctx = await makeCtx()
+    await seedManifest(ctx, sampleManifest({ focalPoint: { x: 0.2, y: 0.8 } }))
+
+    const resolved = await resolveOne({ _asset: 'hero' }, ctx)
+    expect(resolved.focalPoint).toEqual({ x: 0.2, y: 0.8 })
+  })
+
+  it("lets the reference's focal point win over the asset's", async () => {
+    const ctx = await makeCtx()
+    await seedManifest(ctx, sampleManifest({ focalPoint: { x: 0.2, y: 0.8 } }))
+
+    const resolved = await resolveOne({ _asset: 'hero', focalPoint: { x: 0.3, y: 0.7 } }, ctx)
+    expect(resolved.focalPoint).toEqual({ x: 0.3, y: 0.7 })
+  })
+
+  it("passes an animated asset's flag, duration and poster URL through", async () => {
+    const ctx = await makeCtx()
+    await seedManifest(
+      ctx,
+      sampleManifest({
+        mime: 'image/gif',
+        animated: true,
+        frames: 2,
+        duration: 200,
+        poster: 'hero-a3b2c1d4-poster.png',
+      }),
+    )
+
+    const resolved = await resolveOne({ _asset: 'hero' }, ctx)
+    expect(resolved.animated).toBe(true)
+    expect(resolved.duration).toBe(200)
+    expect(resolved.poster).toBe('/assets/hero-a3b2c1d4-poster.png')
+  })
+
+  it('gives no poster when extraction failed on an animated asset', async () => {
+    const ctx = await makeCtx()
+    await seedManifest(ctx, sampleManifest({ mime: 'image/gif', animated: true, duration: null, poster: null }))
+
+    const resolved = await resolveOne({ _asset: 'hero' }, ctx)
+    expect(resolved.animated).toBe(true)
+    expect(resolved.poster).toBeNull()
+    expect(resolved.duration).toBeNull()
+  })
+
   it('returns the placeholder when the asset does not exist', async () => {
     // Walker degrades gracefully on missing manifest — different contract
     // from the pre-refactor `resolveEmbeddedRef` which threw. The walker's
