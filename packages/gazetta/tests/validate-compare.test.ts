@@ -227,6 +227,24 @@ describe('compareRuns', () => {
     expect(items(result.fresh).map(i => i.subject)).toEqual(['two'])
   })
 
+  it("matches a component's missing alt per field (Sourcery on #1962)", () => {
+    const alt = (root: string, field: string): Issue => ({
+      validator: 'altRequired',
+      severity: 'error',
+      message: 'Asset "sunset" requires alt text.',
+      itemPath: `${root}/pages/home/page.json`,
+      contentPath: 'hero',
+      field,
+      subject: 'sunset',
+    })
+    const result = compareRuns(
+      run('head', { itemIssues: [alt('head', 'image'), alt('head', 'background')] }),
+      run('base', { itemIssues: [alt('base', 'image')] }),
+    )
+    expect(items(result.alreadyBroken).map(i => i.field)).toEqual(['image'])
+    expect(items(result.fresh).map(i => i.field)).toEqual(['background'])
+  })
+
   it('keeps a missing alt already broken when its item moves in the array (Seer on #1758)', () => {
     const alt = (root: string, index: number, asset: string): Issue => ({
       validator: 'altRequired',

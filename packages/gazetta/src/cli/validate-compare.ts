@@ -80,12 +80,17 @@ export function itemKey(issue: Issue, items: ReturnType<typeof itemIndex>, targe
   const contentPath =
     issue.validator === 'altRequired' ? (issue.contentPath ?? '').replace(/\[\d+\]/g, '[]') : (issue.contentPath ?? '')
   // Script in text is per field: two fields of one component can hold the same `onerror`.
+  // A component's alt problem names the component in contentPath and the
+  // field beside it, so two fields of one component with one asset stay apart.
+  const altField = issue.validator === 'altRequired' ? (issue.field ?? '').replace(/\[\d+\]/g, '[]') : ''
   const where =
-    issue.validator === 'schema-conformance'
-      ? `${contentPath}|${issue.field ?? ''}`
-      : issue.validator === 'script-in-text'
-        ? `${contentPath}|${issue.field ?? ''}|${issue.subject ?? ''}`
-        : `${contentPath}|${issue.subject ?? ''}`
+    issue.validator === 'altRequired'
+      ? `${contentPath}|${altField}|${issue.subject ?? ''}`
+      : issue.validator === 'schema-conformance'
+        ? `${contentPath}|${issue.field ?? ''}`
+        : issue.validator === 'script-in-text'
+          ? `${contentPath}|${issue.field ?? ''}|${issue.subject ?? ''}`
+          : `${contentPath}|${issue.subject ?? ''}`
   return `item|${target ?? ''}|${issue.validator}|${id}|${where}`
 }
 
