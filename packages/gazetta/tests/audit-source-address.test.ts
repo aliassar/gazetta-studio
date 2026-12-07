@@ -76,7 +76,9 @@ describe('audit records the connection address', () => {
     expect(events.map(e => e.sourceIp)).toEqual(['203.0.113.1'])
   })
 
-  it('forwarded-user: a request without an identity records the client the proxy appended', async () => {
+  it('forwarded-user: a request without an identity records the connection address (#1904)', async () => {
+    // No identity provider accepted the request, so its forwarding
+    // headers are not trusted, as on refused sign-ins.
     const { app, events } = appRecordingWith(createForwardedUserAuthProvider({ trustedProxies: ['10.0.0.5'] }))
 
     await app.request(
@@ -85,7 +87,7 @@ describe('audit records the connection address', () => {
       fromConnection('10.0.0.5'),
     )
 
-    expect(events.map(e => e.sourceIp)).toEqual(['203.0.113.1'])
+    expect(events.map(e => e.sourceIp)).toEqual(['10.0.0.5'])
   })
 
   it('forwarded-user: leaves the field out when X-Forwarded-For is absent', async () => {
