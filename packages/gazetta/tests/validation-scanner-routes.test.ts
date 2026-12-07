@@ -6,7 +6,7 @@
  * could link to it, without re-running validators that read only the item's
  * own manifest.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { FragmentManifest, PageManifest } from '../src/types.js'
 import type { Site } from '../src/site-loader.js'
 import { createContentRoot } from '../src/content-root.js'
@@ -161,6 +161,25 @@ describe('validation scanner: validators that read routes (#1303)', () => {
     await scanner.rescan({ kind: 'manifest', item: { kind: 'page', name: 'b', itemPath: 'pages/b/page.json' } })
 
     expect(links.calls()).toBe(3)
+  })
+
+  it('fingerprints the routes once per pass, not once per page', async () => {
+    const pages: Record<string, PageManifest> = {}
+    for (let i = 0; i < 20; i++) pages[`p${i}`] = { route: `/p${i}`, template: 't', content: {} }
+    const site = buildSite(pages)
+    // The routes fingerprint is the only scanner code that reads
+    // `pageLocales.values()`; per page, it made each pass quadratic.
+    const fingerprints = vi.spyOn(site.pageLocales, 'values')
+    const scanner = setup(site, [linkChecker().validator, counter().validator])
+
+    await scanner.scanAll()
+    expect(fingerprints).toHaveBeenCalledTimes(1)
+    await scanner.scanAll()
+    expect(fingerprints).toHaveBeenCalledTimes(2)
+
+    site.pages.delete('p0')
+    await scanner.rescan({ kind: 'manifest', item: { kind: 'page', name: 'p0', itemPath: 'pages/p0/page.json' } })
+    expect(fingerprints).toHaveBeenCalledTimes(3)
   })
 
   it('drops a deleted page from the store on a route-change rescan', async () => {
