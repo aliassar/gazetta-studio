@@ -59,6 +59,8 @@ export interface OverrideSlice {
    * to need a ladder.
    */
   readonly variants: readonly string[]
+  /** First-frame poster of this override's bytes, when its manifest names one. */
+  readonly poster?: string
 }
 
 /**
@@ -77,6 +79,8 @@ export interface AssetStoragePaths {
   readonly defaultBytes: string
   /** Default-variant ladder. Empty until variant generation runs. */
   readonly defaultVariants: readonly string[]
+  /** First-frame poster of an animated asset; absent when the manifest names none. */
+  readonly defaultPoster?: string
   /**
    * Per-(locale, theme) overrides. Sorted by selector for deterministic
    * iteration. Empty when this asset has no overrides — the typical
@@ -116,6 +120,7 @@ export function assetStoragePaths(
     defaultManifest: `${assetsRoot}/${manifestPath(manifest.name)}`,
     defaultBytes: `${assetsRoot}/${assetBytesPath(manifest.name, manifest.hash, ext)}`,
     defaultVariants: manifest.variants.map(v => `${assetsRoot}/${v.path}`),
+    ...(typeof manifest.poster === 'string' ? { defaultPoster: `${assetsRoot}/${manifest.poster}` } : {}),
     overrides: [...overrides].sort(compareOverrideSlices),
   }
 }
@@ -198,7 +203,9 @@ function buildOverrideSlice(
   assetsRoot: string,
   defaultManifest: AssetManifest,
   selector: Selector,
-  localeManifest: LocaleOverrideManifest | { hash?: string; mime?: string; variants?: readonly { path: string }[] },
+  localeManifest:
+    | LocaleOverrideManifest
+    | { hash?: string; mime?: string; variants?: readonly { path: string }[]; poster?: string | null },
 ): OverrideSlice {
   const manifestRel = manifestPath(defaultManifest.name, selector)
   const manifestAbs = `${assetsRoot}/${manifestRel}`
@@ -227,7 +234,14 @@ function buildOverrideSlice(
   // (per-locale ladder, generated when the override bytes were
   // ingested). No recomputation — single source of truth on the disk.
   const variantAbs = (localeManifest.variants ?? []).map(v => `${assetsRoot}/${v.path}`)
-  return { selector, manifest: manifestAbs, bytes: bytesAbs, variants: variantAbs }
+  const poster = 'poster' in localeManifest ? localeManifest.poster : undefined
+  return {
+    selector,
+    manifest: manifestAbs,
+    bytes: bytesAbs,
+    variants: variantAbs,
+    ...(typeof poster === 'string' ? { poster: `${assetsRoot}/${poster}` } : {}),
+  }
 }
 
 /**
@@ -265,12 +279,15 @@ export function assetPathsInRemovalOrder(paths: AssetStoragePaths): string[] {
   for (const slice of paths.overrides) {
     if (slice.bytes !== null) order.push(slice.bytes)
     order.push(...slice.variants)
+    if (slice.poster !== undefined) order.push(slice.poster)
   }
   for (const slice of paths.overrides) {
     order.push(slice.manifest)
   }
-  // Default bytes + variants, then default manifest last
-  order.push(paths.defaultBytes, ...paths.defaultVariants, paths.defaultManifest)
+  // Default bytes + variants + poster, then default manifest last
+  order.push(paths.defaultBytes, ...paths.defaultVariants)
+  if (paths.defaultPoster !== undefined) order.push(paths.defaultPoster)
+  order.push(paths.defaultManifest)
   return order
 }
 
@@ -282,9 +299,11 @@ export function assetPathsInRemovalOrder(paths: AssetStoragePaths): string[] {
  */
 export function assetBytePaths(paths: AssetStoragePaths): string[] {
   const out: string[] = [paths.defaultBytes, ...paths.defaultVariants]
+  if (paths.defaultPoster !== undefined) out.push(paths.defaultPoster)
   for (const slice of paths.overrides) {
     if (slice.bytes !== null) out.push(slice.bytes)
     out.push(...slice.variants)
+    if (slice.poster !== undefined) out.push(slice.poster)
   }
   return out
 }

@@ -161,18 +161,51 @@ async function resolveEmbeddedRef(
   // Per-ref override > merged manifest's alt > '' (decorative).
   const alt = ref.alt ?? merged.alt ?? ''
 
+  // Animation fields describe the bytes, so they come from the manifest
+  // whose bytes are served, not from the merged view.
+  const animated = bytesSource.animated ?? false
+  const poster =
+    typeof bytesSource.poster === 'string' ? posterUrl(adapter, defaultManifest.name, bytesSource.poster, ctx) : null
+
   return {
     url,
     srcset,
     width: merged.width,
     height: merged.height,
-    duration: null,
-    animated: false,
-    poster: null,
+    duration: bytesSource.duration ?? null,
+    animated,
+    poster,
     alt,
-    focalPoint: ref.focalPoint ?? null,
+    focalPoint: ref.focalPoint ?? merged.focalPoint ?? null,
     mime: merged.mime,
   }
+}
+
+/**
+ * URL for a poster file, built by the target's adapter. Posters are
+ * stored as `{name}-{hash}-poster.png`, so the part after `{name}-`
+ * stands in for the hash. A path that doesn't start with `{name}-`
+ * can't go through the adapter and gives no poster.
+ */
+function posterUrl(
+  adapter: TransformAdapter,
+  name: string,
+  posterPath: string,
+  ctx: AssetResolveContext,
+): string | null {
+  const dot = posterPath.lastIndexOf('.')
+  const prefix = `${name}-`
+  if (dot <= prefix.length || !posterPath.startsWith(prefix)) return null
+  return adapter.primaryUrl({
+    name,
+    hash: posterPath.slice(prefix.length, dot),
+    ext: posterPath.slice(dot + 1),
+    selector: null,
+    siteUrl: ctx.siteUrl,
+    variants: [],
+    width: null,
+    height: null,
+  })
 }
 
 /**

@@ -201,7 +201,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 function oldBytePaths(root: string, manifest: AssetManifest): string[] {
   const paths = assetStoragePaths(root, manifest)
   const out = [paths.defaultBytes, ...paths.defaultVariants]
-  if (typeof manifest.poster === 'string') out.push(`${root}/${manifest.poster}`)
+  if (paths.defaultPoster !== undefined) out.push(paths.defaultPoster)
   return out
 }
 

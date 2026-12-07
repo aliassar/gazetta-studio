@@ -125,8 +125,8 @@ export interface AssetManifest {
   /**
    * Focal point in normalized coordinates (0–1). Used by templates that
    * crop the image to non-original aspect ratios — keeps the subject in
-   * frame. Optional: omitted = no preference set, treated as center
-   * (0.5, 0.5) by the resolver; explicit value = author's choice.
+   * frame. Optional: omitted = no preference set, and the resolver
+   * returns `null`; explicit value = author's choice.
    *
    * Per-reference focal-point overrides live on the embedded ref in
    * page/fragment manifests; this is the asset-level default for refs
