@@ -70,7 +70,7 @@ Three helpers exposed by `gazetta/schema`:
 embeddedAsset({
   accept?: AcceptFilter[]         // ['image'], ['image/png'], ['image/']
   altOverride?: boolean           // default true (images), false (others)
-  altRequired?: boolean           // default false; warns at save when null
+  altRequired?: boolean           // default false; blocks a save that adds a reference without alt
   focalPointOverride?: boolean    // default true (images)
 })
 ```
@@ -300,9 +300,12 @@ crops live, so authors see the same result you'll render.
 embeddedAsset({ accept: ['image'], altRequired: true })
 ```
 
-Marks the field. The admin reads this when warning about missing alt.
-(Save-time enforcement of `altRequired` is a v1.5 follow-up — today
-the asset-level "no alt" badge surfaces the issue but doesn't block.)
+Saving refuses a page or fragment when the save adds a reference in
+this field, on the item itself or any component in it, that has no
+alt: neither on the reference nor as the asset's default alt. An empty
+alt (decorative) counts as set. A reference that was already missing
+alt before the save doesn't block it; it shows in Site health and
+fails `gazetta validate`.
 
 ## Things to avoid
 

@@ -189,9 +189,9 @@ Mark the field `altRequired: true`:
 embeddedAsset({ accept: ['image'], altRequired: true })
 ```
 
-Today this is informational (the admin shows a stronger nag for
-fields with required alt that resolve to null); save-time enforcement
-is a v1.5 follow-up.
+A save that adds a reference without alt in this field is refused;
+references already missing alt show in Site health and fail
+`gazetta validate` (see [template-assets.md](template-assets.md)).
 
 ### Locale-specific images
 
