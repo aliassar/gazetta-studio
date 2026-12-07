@@ -160,15 +160,15 @@ Both adapters skip the variant ladder for:
 
 - **Vector formats (SVG)** — they scale on the browser; a width ladder
   is meaningless. `srcset` is `null`.
-- **Animated GIFs** with `sharp` — the variant generator doesn't
-  preserve animation. `srcset` is `null`;
-  templates render the original bytes. The `cloudflare` adapter keeps
-  the srcset for animated GIFs: Cloudflare resizes them and keeps the
-  frames.
+- **Animated GIFs and PNGs** with `sharp` — the variant generator
+  doesn't preserve animation. `srcset` is `null`; templates render the
+  original bytes. The `cloudflare` adapter keeps the srcset for
+  animated GIFs: Cloudflare resizes them and keeps the frames.
 - **Images narrower than 400 pixels** — no width in the ladder is
   smaller than the image. `srcset` is `null`.
 
-Single-frame GIFs, JPEGs and PNGs get the ladder. Audio gets no `srcset`.
+Single-frame GIFs, JPEGs and PNGs at least 400 pixels wide get the
+ladder. Audio gets no `srcset`.
 
 ## Other adapters
 
@@ -197,7 +197,7 @@ interface AssetUrlInput {
   name: string
   hash: string
   ext: string
-  selector: { locale?: string; theme?: string } | null  // which language or theme version, null for the default
+  selector: ReadonlyMap<'locale' | 'theme', string> | null  // which language or theme version, null for the default
   siteUrl?: string               // the target's siteUrl
   variants: readonly { width: number; path: string; size: number }[]
   width: number | null
