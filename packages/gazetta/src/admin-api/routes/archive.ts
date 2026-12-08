@@ -75,7 +75,7 @@
 import { createRoute } from '@hono/zod-openapi'
 import type { Context } from 'hono'
 import { join } from 'node:path'
-import type { SourceContextResolver } from '../source-context.js'
+import type { SourceContext, SourceContextResolver } from '../source-context.js'
 import { loadSiteFromSource } from '../source-context.js'
 import { recordWrite } from '../../history-recorder.js'
 import { problem, problemFrom } from '../problem.js'
@@ -262,7 +262,7 @@ export function archiveRoutes(resolve: SourceContextResolver, opts: ArchiveRoute
           401: ['UNAUTHENTICATED'],
           403: ['FORBIDDEN', 'TARGET_NOT_EDITABLE'],
           404: ['NOT_FOUND'],
-          409: ['NOT_ARCHIVED'],
+          409: ['NOT_ARCHIVED', 'ALIAS_TARGET_NOT_FOUND'],
           415: ['BAD_REQUEST'],
         }),
       },
@@ -291,7 +291,7 @@ export const ARCHIVE_PROBLEMS = {
   401: ['UNAUTHENTICATED'],
   403: ['FORBIDDEN', 'TARGET_NOT_EDITABLE'],
   404: ['NOT_FOUND'],
-  409: ['ARCHIVE_HAS_LIVE_REFS'],
+  409: ['ARCHIVE_HAS_LIVE_REFS', 'ALIAS_TARGET_NOT_FOUND'],
   415: ['BAD_REQUEST'],
 } as const satisfies Record<number, readonly ErrorCode[]>
 
@@ -358,6 +358,10 @@ export async function handleArchive(
   // optional; absence = pure soft-delete).
   const { aliasOf, force } = input
 
+  if (aliasOf && aliasOf !== manifest.aliasOf && !isLiveAliasTarget(site, handle, name, aliasOf)) {
+    return aliasTargetNotFound(c, handle, aliasOf)
+  }
+
   // P8 (save-handler check per design-soft-delete.md Q11): refuse
   // archive without aliasOf when live refs exist. Pure soft-delete
   // (no aliasOf) renders 410 / fragment-render error — silently
@@ -373,6 +377,18 @@ export async function handleArchive(
       const blocked: ArchiveHasLiveRefs = { code: 'ARCHIVE_HAS_LIVE_REFS', liveRefs }
       return problemFrom(c, 409, blocked)
     }
+  }
+
+  // Already archived with a different alias ("Edit alias"): update it.
+  if (manifest.archived === true && aliasOf && aliasOf !== manifest.aliasOf) {
+    await writeAliasEdit(c, source, handle, name, manifest, aliasOf, scanner)
+    const response: ArchiveResponse = {
+      ok: true,
+      name,
+      archivedAt: manifest.archivedAt ?? new Date().toISOString(),
+      aliasOf,
+    }
+    return c.json(response, 200)
   }
 
   // Already archived? Idempotent — return current state. Avoids
@@ -567,6 +583,46 @@ async function handleSetAlias(
     return c.json(response, 200)
   }
 
+  if (aliasOf !== null && !isLiveAliasTarget(site, handle, name, aliasOf)) {
+    return aliasTargetNotFound(c, handle, aliasOf)
+  }
+
+  await writeAliasEdit(c, source, handle, name, manifest, aliasOf, scanner)
+
+  const response: SetAliasResponse = { ok: true, name, ...(aliasOf ? { aliasOf } : {}) }
+  return c.json(response, 200)
+}
+
+/**
+ * An alias must name a live item of the same kind, other than the
+ * archive itself: anything else publishes a redirect to a missing page.
+ */
+function isLiveAliasTarget(site: Site, handle: ItemHandle, name: string, aliasOf: string): boolean {
+  if (aliasOf === name) return false
+  const target = lookupManifest(site, handle.scopeKind, aliasOf)
+  return target !== undefined && target.archived !== true
+}
+
+function aliasTargetNotFound(c: Context<AuditEnv, any, any>, handle: ItemHandle, aliasOf: string) {
+  const label = handle.label.toLowerCase()
+  return problem(
+    c,
+    409,
+    'ALIAS_TARGET_NOT_FOUND',
+    `The ${label} "${aliasOf}" does not exist as live content. The alias target must be a live ${label}.`,
+  )
+}
+
+/** Set or drop an archived item's `aliasOf`, with its sidecar, cache, audit and scanner. */
+async function writeAliasEdit(
+  c: Context<AuditEnv, any, any>,
+  source: SourceContext,
+  handle: ItemHandle,
+  name: string,
+  manifest: ComponentManifest,
+  aliasOf: string | null,
+  scanner: import('../../validation/scanner.js').ValidationScanner | null,
+): Promise<void> {
   // Build the updated manifest. Drop aliasOf when null; set when string.
   const updated: ComponentManifest = { ...manifest }
   if (aliasOf === null) delete updated.aliasOf
@@ -595,9 +651,6 @@ async function handleSetAlias(
   // Re-validate after alias edit — P5 (`aliasof-points-to-archived`)
   // and P2 (`dangling-alias`) depend on the manifest's aliasOf field.
   notifyScanner(scanner, handle, name)
-
-  const response: SetAliasResponse = { ok: true, name, ...(aliasOf ? { aliasOf } : {}) }
-  return c.json(response, 200)
 }
 
 // ─── Purge ─────────────────────────────────────────────────────────────

@@ -26,6 +26,7 @@ function setup(seed: Record<string, string> = {}) {
   storage = memoryStorage()
   storage.seed({
     'pages/home/page.json': JSON.stringify({ template: 'page-default', content: { title: 'Home' } }),
+    'pages/about/page.json': JSON.stringify({ template: 'page-default', content: { title: 'About' } }),
     ...seed,
   })
 

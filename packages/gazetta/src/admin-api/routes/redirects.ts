@@ -211,21 +211,22 @@ async function handleCreateRedirect(
   //   - 'replace' → purge existing, create new redirect
   //   - 'moveAside' → rename old archive with date suffix, create new
   const onConflict = input.onConflict
-  if (existing && existing.archived === true) {
-    return handleArchivedConflict(c, source, binding, from, to, existing, onConflict)
-  }
-
-  // Alias target existence check. `to` must resolve to a live page or
-  // fragment of the same kind. Cross-kind aliases (e.g., a page-redirect
-  // pointing at a fragment) aren't valid runtime targets.
+  // `to` must resolve to a live item of the same kind. `restore` ignores
+  // `to`, and with no `onConflict` the author is asked first.
+  const writesRedirect =
+    !(existing && existing.archived === true) || onConflict === 'replace' || onConflict === 'moveAside'
   const aliasTarget = lookupManifest(site, binding.kind, to)
-  if (!aliasTarget || aliasTarget.archived === true) {
+  if (writesRedirect && (!aliasTarget || aliasTarget.archived === true)) {
     return problem(
       c,
       409,
       'ALIAS_TARGET_NOT_FOUND',
       `The ${binding.label.toLowerCase()} "${to}" does not exist as live content. The alias target must be a live ${binding.label.toLowerCase()}.`,
     )
+  }
+
+  if (existing && existing.archived === true) {
+    return handleArchivedConflict(c, source, binding, from, to, existing, onConflict)
   }
 
   // Atomic write: archive manifest with `aliasOf` + history + audit + cache.

@@ -36,6 +36,7 @@ function setup(seed: Record<string, string> = {}) {
     'pages/home/page.json': JSON.stringify({ template: 'page-default', content: {} }),
     'pages/landing/page.json': JSON.stringify({ template: 'page-default', content: {} }),
     'fragments/header/fragment.json': JSON.stringify({ template: 'header-layout', content: {} }),
+    'fragments/footer/fragment.json': JSON.stringify({ template: 'footer-layout', content: {} }),
     ...seed,
   })
 
@@ -133,7 +134,7 @@ describe('Cross-foundation gap #6 — archive notifies validation scanner', () =
     const res = await app.request('/api/v1/fragments/header/archive', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ aliasOf: 'home' }),
+      body: JSON.stringify({ aliasOf: 'footer' }),
     })
     // Note: fragment archive may fail with ARCHIVE_HAS_LIVE_REFS if any
     // page references @header. The starter seed has no such ref, but
@@ -143,7 +144,7 @@ describe('Cross-foundation gap #6 — archive notifies validation scanner', () =
       const forceRes = await app.request('/api/v1/fragments/header/archive?force=true', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ aliasOf: 'home' }),
+        body: JSON.stringify({ aliasOf: 'footer' }),
       })
       expect(forceRes.status).toBe(200)
     }

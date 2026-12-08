@@ -694,7 +694,7 @@
             }
           },
           "409": {
-            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS",
+            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS, ALIAS_TARGET_NOT_FOUND",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1006,7 +1006,7 @@
             }
           },
           "409": {
-            "description": "Conflicts with the current state: NOT_ARCHIVED",
+            "description": "Conflicts with the current state: NOT_ARCHIVED, ALIAS_TARGET_NOT_FOUND",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1144,7 +1144,7 @@
             }
           },
           "409": {
-            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS",
+            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS, ALIAS_TARGET_NOT_FOUND",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1456,7 +1456,7 @@
             }
           },
           "409": {
-            "description": "Conflicts with the current state: NOT_ARCHIVED",
+            "description": "Conflicts with the current state: NOT_ARCHIVED, ALIAS_TARGET_NOT_FOUND",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4600,7 +4600,7 @@
             }
           },
           "409": {
-            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS, DELETE_BLOCKED, NOT_ARCHIVED",
+            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS, ALIAS_TARGET_NOT_FOUND, DELETE_BLOCKED, NOT_ARCHIVED",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5253,7 +5253,7 @@
             }
           },
           "409": {
-            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS, DELETE_BLOCKED, NOT_ARCHIVED",
+            "description": "Conflicts with the current state: ARCHIVE_HAS_LIVE_REFS, ALIAS_TARGET_NOT_FOUND, DELETE_BLOCKED, NOT_ARCHIVED",
             "content": {
               "application/problem+json": {
                 "schema": {

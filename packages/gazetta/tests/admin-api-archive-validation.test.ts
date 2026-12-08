@@ -243,32 +243,23 @@ describe('handleArchive — idempotent re-archive guard (line 252 ConditionalExp
     expect(body.aliasOf).toBeUndefined()
   })
 
-  it('re-archiving with explicit aliasOf on an already-archived fragment still returns 200 (idempotent path beats the alias-change branch)', async () => {
-    // Sibling case: even with aliasOf present (which would itself
-    // satisfy the `!aliasOf` clause being false), the idempotent
-    // branch still fires because `manifest.archived === true`. Pins
-    // that the idempotent guard's truth-table holds across both
-    // aliasOf-present and aliasOf-absent inputs — the mutant `true`
-    // wouldn't affect this case (the `!aliasOf` clause already short-
-    // circuits), but pinning it documents the intent and guards
-    // against a future regression that moves the idempotent check
-    // below the alias-update logic.
+  it('re-archiving an already-archived fragment with a new aliasOf keeps archivedAt and changes the alias', async () => {
+    // "Edit alias" re-archives with a new aliasOf (#1356): the archive
+    // stays the same archive, only its alias changes.
     const res = await app.request('/api/v1/fragments/header/archive', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ aliasOf: 'footer' }),
     })
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { ok: boolean; archivedAt: string }
-    // Still returns the original archivedAt (idempotent), not a fresh
-    // one. The aliasOf in the request body is NOT applied — operators
-    // use PATCH /api/v1/fragments/:name/alias for that (covered by the
-    // existing handleSetAlias tests).
+    const body = (await res.json()) as { ok: boolean; archivedAt: string; aliasOf?: string }
     expect(body.archivedAt).toBe('2026-06-01T00:00:00Z')
+    expect(body.aliasOf).toBe('footer')
     const manifest = JSON.parse(await storage.readFile('fragments/header/fragment.json')) as {
       aliasOf?: string
+      archivedAt?: string
     }
-    // Manifest's aliasOf is NOT mutated on the idempotent path.
-    expect(manifest.aliasOf).toBeUndefined()
+    expect(manifest.aliasOf).toBe('footer')
+    expect(manifest.archivedAt).toBe('2026-06-01T00:00:00Z')
   })
 })

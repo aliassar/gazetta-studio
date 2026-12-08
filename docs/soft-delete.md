@@ -63,6 +63,8 @@ Returns `200 { ok: true, name, archivedAt, aliasOf? }`.
 
 `aliasOf` is a page or fragment name: no spaces, no leading `/`, no `\`, `?`, `#`, `<` or `>`, and no empty, `.` or `..` parts. Anything else returns `400`, here and when editing an alias.
 
+`aliasOf` must name a live page (or fragment, for a fragment) other than the item itself. A name that doesn't exist, is archived, or is of the other kind returns `409 ALIAS_TARGET_NOT_FOUND` and changes nothing, here, when editing an alias (`PATCH /api/{pages,fragments}/:name/alias`), and when creating a redirect with `?onConflict=replace` or `moveAside`. Archiving an archived item again with a different `aliasOf` changes its alias, as **Edit alias** does.
+
 Capability: `delete:pages` (or `delete:fragments`). Same authority as the hard-delete operation it replaces — archive removes from the live tree.
 
 **Refuse-with-live-refs (P8 save-handler check):** when archiving without `aliasOf` AND live items reference the target, the route returns `409 ARCHIVE_HAS_LIVE_REFS` with the blocking refs in the body. Author resolves by setting `aliasOf` (which keeps refs working via the alias chain) OR removing the live refs first. Admin operators can bypass with `?force=true`.
