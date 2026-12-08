@@ -340,19 +340,28 @@ Decided: maintainer, 2026-12-08 (#1991)
 
 Decided: maintainer, 2026-12-08 (#1991)
 
+| Rejected | Why |
+|---|---|
+| Also speculative generality (code for cases that don't exist yet) | Depends on judgment about future plans, so it would bring the most false positives and closed PRs; can be added once the three checkable items work |
+
 The inline and one-caller-interface checks skip what team rule 18 asks for: separated concerns, capability interfaces that not every implementation supports, and dependency-injection seams. A capability interface every implementation supports may be folded in, as `BinaryStorage` was. They apply to helper functions and pass-through code only.
 
 Decided: maintainer, 2026-12-08 (#1991)
 
 | Rejected | Why |
 |---|---|
-| Keep S2 as written | The recipe would propose inlining rule-18 structure (such as `BinaryStorage` or `_atomic-write.ts`), and the closed PRs would trip the S4 brake |
+| Keep S2 as written | The recipe would propose inlining rule-18 structure (such as `_atomic-write.ts` or a dependency-injection seam), and the closed PRs would trip the S4 brake |
+
+Anything the published `gazetta` package exports is out of scope for the one-caller check: sites built on it may use an option or parameter nothing in this repo calls, and the repo's tests wouldn't notice its removal. Only internal code is simplified.
+
+Decided: maintainer, 2026-12-08 (#1991)
 
 | Rejected | Why |
 |---|---|
-| Also speculative generality (code for cases that don't exist yet) | Depends on judgment about future plans, so it would bring the most false positives and closed PRs; can be added once the three checkable items work |
+| Treat removing exported API as a behaviour change (CRITICAL) | Same protection, but the bot would propose such PRs and spend a run having them rejected |
+| No special rule; count only in-repo callers | Could break downstream sites while every test passes |
 
-**S3 — Skip entries expire after 60 days.** An entry drops off 60 days after it was added (`addedAt`) unless the bot or the maintainer renews it. Entries recorded because no recipe fit (reason `stuck`) are also cleared when a new recipe ships.
+**S3 — Skip entries expire after 60 days.** An entry drops off 60 days after it was added (`addedAt`) unless the bot or the maintainer renews it. Entries with reason `stuck` are also cleared when a new recipe ships.
 
 Decided: maintainer, 2026-12-08 (#1991)
 
@@ -361,14 +370,41 @@ Decided: maintainer, 2026-12-08 (#1991)
 | Expire after 90 days | Same rule with a longer window |
 | Keep entries permanent; the maintainer removes them by hand | Entries such as `packages/gazetta/tests/` keep whole trees out for good |
 
-**S4 — A churn brake.** Review-bot counts its last 10 simplify PRs; while more were closed than merged, it picks another recipe or does nothing.
+Clearing covers every `stuck` entry, not only those where no recipe fit: a candidate still blocked for another reason goes stuck again on its next try, and the entry would expire anyway.
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| Clear only `stuck` entries whose note says no recipe fit | Needs a note the bot can match on, for little gain |
+
+Skip-list rules, which the monthly compactor writes in place of entries, expire on the same 60-day clock from their own `addedAt`, so compaction can't make old skips permanent again.
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| Rules stay permanent | Compaction would turn expiring entries back into permanent skips |
+
+**S4 — A churn brake.** Review-bot counts its last 10 simplify PRs closed or merged in the last 60 days; while more were closed than merged, it picks another recipe or does nothing. The window lets the brake release as old closed PRs age out: with a fixed count it never would, since a braked bot opens no new simplify PRs. It also opens no simplify PR while one is still open.
 
 Decided: maintainer, 2026-12-08 (#1991)
 
 | Rejected | Why |
 |---|---|
 | No brake; closed PRs only add skip entries | A run of unwanted refactors keeps costing review time |
-| At most one open simplify PR at a time | Limits volume but not PRs the maintainer keeps closing |
+| A cap of one open simplify PR instead of the brake | Limits volume but not PRs the maintainer keeps closing |
+
+The 60-day window and the cap on open PRs:
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| A 30-day cooldown, then one trial PR | More state for the same effect as a time window |
+| The maintainer resets the brake by hand | The brake would stay on until someone remembers it |
+| Count open PRs as not merged | Penalizes PRs nobody has reviewed yet |
+| Leave open PRs out | Several can pile up before the brake reacts |
 
 ### Workflow
 
