@@ -166,3 +166,61 @@ describe('scoreAreas — top-N selection with signals', () => {
     expect(result[1]?.area).toBe('packages/fresh/src/')
   })
 })
+
+describe('areas and skip scope (#1980)', () => {
+  const entry = (area: string): SkipList['entries'][number] => ({
+    fingerprint: { area, type: 'correctness', rule: 'x.md' },
+    reason: 'wontfix',
+    addedAt: new Date().toISOString(),
+    addedBy: 'maintainer',
+  })
+  const three = (dir: string) => ['a', 'b', 'c'].map(f => touch(`${dir}${f}.ts`))
+
+  it('an area is a directory four segments deep by default', () => {
+    const result = scoreAreas(
+      [...three('packages/gazetta/src/auth/'), ...three('bots/fix-bot/')],
+      noBotPRs,
+      emptySkipList(),
+    )
+    expect(result.map(c => c.area).sort()).toEqual(['bots/fix-bot/', 'packages/gazetta/src/auth/'])
+  })
+
+  it('a skipped file excludes its own directory only', () => {
+    const skipList: SkipList = {
+      version: 1,
+      entries: [entry('packages/gazetta/src/admin-api/routes/publish.ts')],
+      rules: [],
+    }
+    const touches = [...three('packages/gazetta/src/auth/'), ...three('packages/gazetta/src/admin-api/routes/')]
+    // Depth 5 so the routes folder is its own area.
+    const result = scoreAreas(touches, noBotPRs, skipList, { maxDepth: 5 })
+    expect(result.map(c => c.area)).toEqual(['packages/gazetta/src/auth/'])
+  })
+
+  it('a skipped file deeper than the area leaves the area in play', () => {
+    const skipList: SkipList = {
+      version: 1,
+      entries: [entry('packages/gazetta/src/admin-api/routes/publish.ts')],
+      rules: [],
+    }
+    const touches = three('packages/gazetta/src/admin-api/routes/')
+    const result = scoreAreas(touches, noBotPRs, skipList, { maxDepth: 4 })
+    expect(result.map(c => c.area)).toEqual(['packages/gazetta/src/admin-api/'])
+  })
+
+  it('a comma-joined entry and a rule scope each exclude their own directories', () => {
+    const skipList: SkipList = {
+      version: 1,
+      entries: [entry('bots/_lib/tests/a.test.ts,bots/_lib/tests/b.test.ts')],
+      rules: [{ scope: 'apps/admin/src/client/**' } as SkipList['rules'][number]],
+    }
+    const touches = [
+      ...three('bots/_lib/tests/'),
+      ...three('bots/_lib/'),
+      ...three('apps/admin/src/client/'),
+      ...three('apps/admin/src/'),
+    ]
+    const result = scoreAreas(touches, noBotPRs, skipList, { maxDepth: 4 })
+    expect(result.map(c => c.area).sort()).toEqual(['apps/admin/src/', 'bots/_lib/'])
+  })
+})

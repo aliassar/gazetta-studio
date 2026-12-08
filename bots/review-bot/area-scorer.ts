@@ -51,7 +51,7 @@ export interface AreaCandidate {
 export interface ScoreOptions {
   /** Files touched within this many days count toward recency. Default 30. */
   recencyDays?: number
-  /** Maximum area-depth (slashes after repo root). Default 3 — matches design-doc scope. */
+  /** Path segments an area keeps. Default 4: `packages/gazetta/src/auth/`. */
   maxDepth?: number
   /** Minimum touched-files to qualify as a candidate area. Default 3. */
   minTouchedFiles?: number
@@ -84,7 +84,7 @@ export function scoreAreas(
   skipList: SkipList,
   opts: ScoreOptions = {},
 ): AreaCandidate[] {
-  const maxDepth = opts.maxDepth ?? 3
+  const maxDepth = opts.maxDepth ?? 4
   const minTouchedFiles = opts.minTouchedFiles ?? 3
   const topN = opts.topN ?? 5
   const considerRoots = opts.considerRoots ?? ['packages/', 'apps/', 'bots/', 'tools/']
@@ -151,7 +151,7 @@ export function scoreOne(touchedFiles: number, daysSinceBotTouched: number): num
 /**
  * Compute the area prefix for a given file path at the configured depth.
  *
- * Examples (maxDepth=3):
+ * Examples (maxDepth=4):
  *   packages/gazetta/src/auth/principal.ts -> packages/gazetta/src/auth/
  *   packages/gazetta/src/auth/sub/foo.ts   -> packages/gazetta/src/auth/  (depth-capped)
  *   apps/admin/src/foo.ts                  -> apps/admin/src/
@@ -167,24 +167,22 @@ export function areaOf(path: string, maxDepth: number): string | null {
   return `${parts.slice(0, depth).join('/')}/`
 }
 
-/** True when ANY skip-list entry's area falls within (or contains) the given area. */
+/**
+ * True when the area is a skipped directory or lies inside one. A file
+ * entry skips its own directory; an entry deeper inside the area leaves
+ * the area in play, and the candidate-level `isSkipped` check filters it.
+ */
 function areaHasSkipListMatch(area: string, skipList: SkipList): boolean {
-  // Cheap check: walk entries + see if the entry's area path overlaps
-  // this area in either direction (skip-list area inside our area, or
-  // our area inside the skip-list area). The rules layer's glob match
-  // is handled by isSkipped per-fingerprint downstream.
-  for (const entry of skipList.entries) {
-    if (entry.fingerprint.area.startsWith(area) || area.startsWith(entry.fingerprint.area)) {
-      return true
-    }
-  }
-  // Rules: synthesize a fake fingerprint at this area to check; type
-  // is set to a wildcard-ish 'correctness' but isSkipped's rule type-
-  // filter would skip it. Conservative: assume any matching rule
-  // applies; downstream Phase 2 picks the actual candidate which
-  // re-checks per its real type.
-  return skipList.rules.some(rule => {
-    const ruleScope = rule.scope.endsWith('/') ? rule.scope : `${rule.scope}/`
-    return ruleScope.startsWith(area) || area.startsWith(ruleScope.replace(/\*\*$/, '').replace(/\*+$/, ''))
-  })
+  const dirs = [
+    ...skipList.entries.flatMap(entry => entry.fingerprint.area.split(',').map(p => dirOf(p.trim()))),
+    ...skipList.rules.map(rule => dirOf(rule.scope.replace(/\*+$/, ''))),
+  ]
+  return dirs.some(dir => dir !== '' && area.startsWith(dir))
+}
+
+/** `a/b/` stays as is; `a/b/c.ts` becomes `a/b/`. */
+function dirOf(path: string): string {
+  if (path === '' || path.endsWith('/')) return path
+  const slash = path.lastIndexOf('/')
+  return slash === -1 ? '' : path.slice(0, slash + 1)
 }

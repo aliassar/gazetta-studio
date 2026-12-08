@@ -418,7 +418,7 @@ async function phase0AreaPick(skipList: SkipList, runId: string, dryRun: boolean
   printNotice('Phase 0: collecting signals...')
   const touches = await collectGitTouches({ sinceDays: 30 })
   const botPRs = await collectBotPRsByArea({ sinceDays: 180 })
-  const candidates = scoreAreas(touches, botPRs, skipList, { topN: 5, maxDepth: 3 })
+  const candidates = scoreAreas(touches, botPRs, skipList, { topN: 5, maxDepth: 4 })
 
   printNotice(`Phase 0: scored ${candidates.length} candidate area(s).`)
   for (const c of candidates) {
