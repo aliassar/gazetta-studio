@@ -104,7 +104,7 @@ export function scoreAreas(
   for (const [area, touchedFiles] of areaTouches.entries()) {
     if (touchedFiles < minTouchedFiles) continue
 
-    const lastBotTouchIso = botPRs.get(area)
+    const lastBotTouchIso = lastBotTouch(area, botPRs)
     const daysSinceBotTouched = lastBotTouchIso
       ? (now - new Date(lastBotTouchIso).getTime()) / (1000 * 60 * 60 * 24)
       : Number.POSITIVE_INFINITY
@@ -175,9 +175,24 @@ export function areaOf(path: string, maxDepth: number): string | null {
 function areaHasSkipListMatch(area: string, skipList: SkipList): boolean {
   const dirs = [
     ...skipList.entries.flatMap(entry => entry.fingerprint.area.split(',').map(p => dirOf(p.trim()))),
-    ...skipList.rules.map(rule => dirOf(rule.scope.replace(/\*+$/, ''))),
+    // A rule scope's directory ends before its first wildcard.
+    ...skipList.rules.map(rule => dirOf(rule.scope.split('*')[0])),
   ]
   return dirs.some(dir => dir !== '' && area.startsWith(dir))
+}
+
+/**
+ * The latest review-bot PR in this area, or in a folder above or below it:
+ * PR branches record the candidate's own area, which can be deeper or
+ * shallower than the scored area.
+ */
+function lastBotTouch(area: string, botPRs: ReadonlyMap<string, string>): string | undefined {
+  let latest: string | undefined
+  for (const [prArea, iso] of botPRs) {
+    if (!prArea.startsWith(area) && !area.startsWith(prArea)) continue
+    if (!latest || new Date(iso).getTime() > new Date(latest).getTime()) latest = iso
+  }
+  return latest
 }
 
 /** `a/b/` stays as is; `a/b/c.ts` becomes `a/b/`. */

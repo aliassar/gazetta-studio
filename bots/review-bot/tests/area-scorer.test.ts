@@ -208,14 +208,21 @@ describe('areas and skip scope (#1980)', () => {
     expect(result.map(c => c.area)).toEqual(['packages/gazetta/src/admin-api/'])
   })
 
+  it('a recent bot PR in a folder below the area counts as recent for the area', () => {
+    const botPRs = new Map([['packages/gazetta/src/auth/principal.ts', new Date().toISOString()]])
+    const result = scoreAreas(three('packages/gazetta/src/auth/'), botPRs, emptySkipList(), { maxDepth: 4 })
+    expect(result[0].daysSinceBotTouched).toBeLessThan(1)
+  })
+
   it('a comma-joined entry and a rule scope each exclude their own directories', () => {
     const skipList: SkipList = {
       version: 1,
-      entries: [entry('bots/_lib/tests/a.test.ts,bots/_lib/tests/b.test.ts')],
-      rules: [{ scope: 'apps/admin/src/client/**' } as SkipList['rules'][number]],
+      entries: [entry('bots/_lib/tests/a.test.ts,bots/fix-bot/tests/b.test.ts')],
+      rules: [{ scope: 'apps/admin/src/client/*/x.ts' } as SkipList['rules'][number]],
     }
     const touches = [
       ...three('bots/_lib/tests/'),
+      ...three('bots/fix-bot/tests/'),
       ...three('bots/_lib/'),
       ...three('apps/admin/src/client/'),
       ...three('apps/admin/src/'),
