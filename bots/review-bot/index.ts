@@ -68,7 +68,7 @@ import {
   type SkipList,
   writeSkipList,
 } from './skip-list.js'
-import { applyActionPolicy, extractFindingsFence, parseFindingsFence } from './verdict.js'
+import { verdictFromReviewerOutput } from './verdict.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')
@@ -221,9 +221,7 @@ async function main(): Promise<void> {
     const reviewerOutput = await phase4Reviewer(branchName, runId, attempt, recipeName)
 
     // Phase 5 — apply action policy
-    const fenceBody = extractFindingsFence(reviewerOutput)
-    const findings = parseFindingsFence(fenceBody)
-    const verdict = applyActionPolicy(findings)
+    const verdict = verdictFromReviewerOutput(reviewerOutput)
 
     appendReviewerLog(REVIEWER_LOG_PATH, {
       ts: new Date().toISOString(),
@@ -592,6 +590,24 @@ const MECHANICAL_CLEANUP_REVIEW_NOTE = `
 This diff was made under the \`mechanical-cleanup\` recipe: it claims to be a pure deletion that changes no observable behavior and removes nothing still referenced. In addition to the orchestrator's findings, emit a CRITICAL finding (category \`correctness\`, rule \`bots/review-bot/prompts/recipes/mechanical-cleanup.md\`) in the findings fence for each deletion that changes observable behavior (a test assertion, a return value, an export, a side effect) or removes a symbol that still has references (check with grep).
 `
 
+const DEFAULT_TEST_PLAN = `- [ ] Inspect the failing-test commit; verify it captures the candidate's
+      problem (test should reasonably fail without the fix)
+- [ ] Inspect the fix commit; verify it addresses the test's assertion
+      narrowly (no scope creep)
+- [ ] Run \`npm test\` locally; verify both commits + the diff cleanly
+- [ ] If the candidate's \`type\` is security or architecture, eyeball
+      the corresponding design doc cited in \`rule\` to confirm the
+      change respects the contract`
+
+// A simplify PR is one behaviour-preserving commit with no new tests.
+const SIMPLIFY_TEST_PLAN = `- [ ] Check the refactor keeps behaviour: same return values, errors,
+      side effects and test assertions
+- [ ] Check it leaves alone the published \`gazetta\` package's exports
+      and rule-18 structure (team rule 18)
+- [ ] Check the caller or copy count in "What Agent A did" matches
+      the code
+- [ ] Run \`npm test\` and \`npm run build\` locally`
+
 // A simplify diff claims to keep behaviour and to leave the published
 // package's API alone (design-code-review.md S1, S2).
 const SIMPLIFY_REVIEW_NOTE = `
@@ -615,7 +631,7 @@ ${recipe === 'mechanical-cleanup' ? MECHANICAL_CLEANUP_REVIEW_NOTE : ''}${recipe
     allowedTools: ['Bash', 'Read', 'Grep', 'Glob', 'Skill'],
   })
   if (!result.success) {
-    printWarning(`Agent B Claude exited ${result.exitCode}; treating as empty findings (degraded mode).`)
+    printWarning(`Agent B Claude exited ${result.exitCode}; retrying the attempt.`)
     return ''
   }
   return extractLastAssistantText(transcriptPath)
@@ -700,14 +716,7 @@ ${attemptRecord.approveReasoning}
 
 ## Test plan
 
-- [ ] Inspect the failing-test commit; verify it captures the candidate's
-      problem (test should reasonably fail without the fix)
-- [ ] Inspect the fix commit; verify it addresses the test's assertion
-      narrowly (no scope creep)
-- [ ] Run \`npm test\` locally; verify both commits + the diff cleanly
-- [ ] If the candidate's \`type\` is security or architecture, eyeball
-      the corresponding design doc cited in \`rule\` to confirm the
-      change respects the contract
+${selectRecipe(candidate) === 'simplify' ? SIMPLIFY_TEST_PLAN : DEFAULT_TEST_PLAN}
 
 ## Bot disclosure
 

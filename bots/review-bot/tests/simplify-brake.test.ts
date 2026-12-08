@@ -47,7 +47,7 @@ describe('collectSimplifyPRs', () => {
       },
     })
     expect(prs).toEqual([{ state: 'MERGED', closedAt: daysAgo(1) }])
-    expect(calls[0]).toContain('"review-bot: recipe=simplify" in:body head:improve/')
+    expect(calls[0]).toContain('"review-bot: recipe=simplify" in:body head:improve/ author:app/github-actions')
   })
 
   it('returns null when the query fails, so the brake stays on', async () => {

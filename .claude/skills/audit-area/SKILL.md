@@ -74,7 +74,7 @@ Lenses available (mirror the Phase 2 angle skills):
 | **types** | Stub-throws, schema/type duplication, anemic models, stringly-typed APIs |
 | **comments** | Areas with high comment-rot density (heuristic; rarely worth a candidate) |
 | **correctness** (general bugs, dead code) | Code that's clearly wrong or unreachable but hasn't been flagged |
-| **simplify** | One behaviour-preserving refactor (design-code-review.md S2): an option, parameter or interface with one caller or none; a pass-through wrapper that only forwards a call; a near-duplicate of an existing helper (team rule 15: extract at 3+ callers, or at the second copy for logic that must stay in step; inline an abstraction with fewer). Skip rule-18 structure (separated concerns, capability interfaces some implementation lacks, dependency-injection seams) and anything the published `gazetta` package exports. Emit with `type: "style"` and `"recipe": "simplify"`; give the caller count in `suggested_action`. |
+| **simplify** | One behaviour-preserving refactor (design-code-review.md S2): an option, parameter or interface with one caller or none; a pass-through wrapper that only forwards a call; a near-duplicate of an existing helper (team rule 15: extract at 3+ callers, or at the second copy for logic that must stay in step; inline an abstraction with fewer). Skip rule-18 structure (separated concerns, capability interfaces some implementation lacks, dependency-injection seams) and anything the published `gazetta` package exports. Emit with `type: "style"`, `"recipe": "simplify"` and `rule` set to the `file:line` of the code, so two refactors in one area stay distinct; give the caller or copy count in `suggested_action`. |
 
 ### 3. Always-load context (anchored on dev-process language)
 

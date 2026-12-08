@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { applyActionPolicy, extractFindingsFence, parseFindingsFence, type SkillFinding } from '../verdict.js'
+import {
+  applyActionPolicy,
+  extractFindingsFence,
+  parseFindingsFence,
+  type SkillFinding,
+  verdictFromReviewerOutput,
+} from '../verdict.js'
 
 const finding = (overrides: Partial<SkillFinding> = {}): SkillFinding => ({
   severity: 'IMPORTANT',
@@ -124,5 +130,30 @@ describe('applyActionPolicy — locked from design-code-review.md action-policy 
       expect(criticalIdx).toBeGreaterThanOrEqual(0)
       expect(importantIdx).toBeGreaterThan(criticalIdx)
     }
+  })
+})
+
+describe('verdictFromReviewerOutput', () => {
+  it('rejects when Agent B produced no findings fence (failed or cut off)', () => {
+    expect(verdictFromReviewerOutput('').kind).toBe('reject')
+    expect(verdictFromReviewerOutput('Summary, but the run stopped before the fence').kind).toBe('reject')
+  })
+
+  it('approves an empty findings fence', () => {
+    expect(verdictFromReviewerOutput('No concerns.\n\n```findings\n```\n').kind).toBe('approve')
+  })
+
+  it('applies the action policy to a fence with findings', () => {
+    const line = JSON.stringify({
+      severity: 'CRITICAL',
+      file: 'a.ts',
+      line: 1,
+      confidence: 95,
+      category: 'correctness',
+      rule: 'x.md',
+      message: 'm',
+      suggestion: 's',
+    })
+    expect(verdictFromReviewerOutput(`\`\`\`findings\n${line}\n\`\`\``).kind).not.toBe('approve')
   })
 })

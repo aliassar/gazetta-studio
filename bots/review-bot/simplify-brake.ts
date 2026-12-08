@@ -48,7 +48,8 @@ export async function collectSimplifyPRs(opts: { run?: RunCmd } = {}): Promise<S
       '--state',
       'all',
       '--search',
-      '"review-bot: recipe=simplify" in:body head:improve/',
+      // Only the bot's own PRs: a contributor's PR with the marker must not hold the brake.
+      '"review-bot: recipe=simplify" in:body head:improve/ author:app/github-actions',
       '--limit',
       '100',
       '--json',

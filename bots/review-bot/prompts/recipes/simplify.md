@@ -62,8 +62,10 @@ Record each answer as a `> Decision:` note.
 ### 3. Count callers
 
 For an option, parameter, interface or wrapper you remove or inline,
-search the whole repository and record the command and its result as a
-`> Decision:` note:
+search for its callers; for an extraction, search for the duplicate
+copies and say whether they must stay in step (permission checks,
+validation, path or name parsing). Search the whole repository and
+record the command and its result as a `> Decision:` note:
 
 ```bash
 git grep -n -w '<symbol>' -- . ':!node_modules'

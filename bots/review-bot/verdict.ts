@@ -131,3 +131,19 @@ function formatNote(criticals: readonly SkillFinding[], importants: readonly Ski
   }
   return lines.join('\n')
 }
+
+/**
+ * The verdict for Agent B's output. Output with no findings fence means
+ * Agent B failed or was cut off, not that it found nothing: that is a
+ * reject (retry), never an approval of an unreviewed diff.
+ */
+export function verdictFromReviewerOutput(text: string): ReviewBotVerdict {
+  if (!/```findings\n/.test(text)) {
+    return {
+      kind: 'reject',
+      note: 'Agent B produced no findings fence (it failed or was cut off); retrying.',
+      findings: [],
+    }
+  }
+  return applyActionPolicy(parseFindingsFence(extractFindingsFence(text)))
+}
