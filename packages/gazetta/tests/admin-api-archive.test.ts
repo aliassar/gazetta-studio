@@ -26,7 +26,9 @@ function setup(seed: Record<string, string> = {}) {
   storage.seed({
     'pages/home/page.json': JSON.stringify({ template: 'page-default', content: {} }),
     'pages/landing/page.json': JSON.stringify({ template: 'page-default', content: {} }),
+    'pages/about/page.json': JSON.stringify({ template: 'page-default', content: {} }),
     'fragments/header/fragment.json': JSON.stringify({ template: 'header-layout', content: {} }),
+    'fragments/top-bar/fragment.json': JSON.stringify({ template: 'header-layout', content: {} }),
     ...seed,
   })
 
@@ -630,5 +632,79 @@ describe('archive-blocked without the derived fragment-deps index', () => {
     // Manifest unchanged — the refusal preserved live state.
     const manifest = await readJson('fragments/header/fragment.json')
     expect(manifest.archived).toBeUndefined()
+  })
+})
+
+describe('alias targets must be live items of the same kind', () => {
+  beforeEach(() => setup())
+
+  async function post(path: string, body: unknown, method = 'POST') {
+    return app.request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  it('archive answers 409 ALIAS_TARGET_NOT_FOUND for an aliasOf that names no page, leaving the page live', async () => {
+    const res = await post('/api/v1/pages/landing/archive', { aliasOf: 'does-not-exist' })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
+    expect((await readJson('pages/landing/page.json')).archived).toBeUndefined()
+  })
+
+  it('archive answers 409 when aliasOf names an item of the other kind', async () => {
+    const res = await post('/api/v1/pages/landing/archive', { aliasOf: 'header' })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
+  })
+
+  it('archive answers 409 when aliasOf names the page itself', async () => {
+    const res = await post('/api/v1/pages/landing/archive', { aliasOf: 'landing' })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
+  })
+
+  it('archive answers 409 when aliasOf names an archived page', async () => {
+    setup({
+      'pages/old/page.json': JSON.stringify({ archived: true, archivedAt: '2026-01-01T00:00:00Z', aliasOf: 'home' }),
+    })
+    const res = await post('/api/v1/pages/landing/archive', { aliasOf: 'old' })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
+  })
+
+  it('PATCH alias answers 409 for a target that names no page, keeping the old alias', async () => {
+    expect((await post('/api/v1/pages/landing/archive', { aliasOf: 'home' })).status).toBe(200)
+    const res = await post('/api/v1/pages/landing/alias', { aliasOf: 'does-not-exist' }, 'PATCH')
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
+    expect((await readJson('pages/landing/page.json')).aliasOf).toBe('home')
+  })
+
+  it('PATCH alias on a fragment answers 409 for a target that names no fragment', async () => {
+    setup({ 'fragments/footer/fragment.json': JSON.stringify({ template: 'footer-layout', content: {} }) })
+    expect((await post('/api/v1/fragments/footer/archive', { aliasOf: 'header' })).status).toBe(200)
+    const res = await post('/api/v1/fragments/footer/alias', { aliasOf: 'nope' }, 'PATCH')
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
+  })
+
+  it('re-archiving an archived page with a new aliasOf changes the alias and its sidecar', async () => {
+    setup({ 'pages/promo/page.json': JSON.stringify({ template: 'page-default', content: {} }) })
+    expect((await post('/api/v1/pages/landing/archive', { aliasOf: 'home' })).status).toBe(200)
+    const res = await post('/api/v1/pages/landing/archive', { aliasOf: 'promo' })
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { aliasOf?: string }).aliasOf).toBe('promo')
+    expect((await readJson('pages/landing/page.json')).aliasOf).toBe('promo')
+    expect(await storage.exists('.gazetta/alias-targets/promo/pages.landing')).toBe(true)
+    expect(await storage.exists('.gazetta/alias-targets/home/pages.landing')).toBe(false)
+  })
+
+  it('re-archiving with a missing aliasOf answers 409 and keeps the old alias', async () => {
+    expect((await post('/api/v1/pages/landing/archive', { aliasOf: 'home' })).status).toBe(200)
+    const res = await post('/api/v1/pages/landing/archive', { aliasOf: 'nope' })
+    expect(res.status).toBe(409)
+    expect((await readJson('pages/landing/page.json')).aliasOf).toBe('home')
   })
 })

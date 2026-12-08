@@ -459,6 +459,28 @@ describe('POST /api/v1/page-redirects — collision handling', () => {
   })
 })
 
+describe('POST /api/v1/page-redirects — onConflict still checks the alias target', () => {
+  beforeEach(() => setup())
+
+  for (const mode of ['replace', 'moveAside']) {
+    it(`?onConflict=${mode} answers 409 ALIAS_TARGET_NOT_FOUND for a missing target and changes nothing`, async () => {
+      await app.request('/api/v1/page-redirects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: 'old-products', to: 'home' }),
+      })
+      const res = await app.request(`/api/v1/page-redirects?onConflict=${mode}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: 'old-products', to: 'does-not-exist' }),
+      })
+      expect(res.status).toBe(409)
+      expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
+      expect((await readJson('pages/old-products/page.json')).aliasOf).toBe('home')
+    })
+  }
+})
+
 describe('POST /api/v1/page-redirects — audit + history (Q7 lock)', () => {
   beforeEach(() => setup())
 
