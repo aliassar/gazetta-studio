@@ -340,7 +340,7 @@ Decided: maintainer, 2026-12-08 (#1991)
 
 Decided: maintainer, 2026-12-08 (#1991)
 
-The inline and one-caller-interface checks skip what team rule 18 asks for: separated concerns, capability interfaces and dependency-injection seams. They apply to helper functions and pass-through code only.
+The inline and one-caller-interface checks skip what team rule 18 asks for: separated concerns, capability interfaces that not every implementation supports, and dependency-injection seams. A capability interface every implementation supports may be folded in, as `BinaryStorage` was. They apply to helper functions and pass-through code only.
 
 Decided: maintainer, 2026-12-08 (#1991)
 
