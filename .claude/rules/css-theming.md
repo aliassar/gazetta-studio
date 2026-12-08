@@ -42,7 +42,7 @@ Add a token when a colour appears in 3+ places or names a concept; otherwise reu
 
 ## Specificity and scoping
 
-Vue SFC `<style scoped>` adds `[data-v-xxx]` attribute selectors. A `:global(.dark) .foo` inside a scoped block loses to the component's own `.foo[data-v-xxx]` rules, which is how ComponentTree's dark mode once broke (team rule 12). `.dark` and `.light` selectors in a scoped block keep their specificity — they work. For simplicity, put any `.dark .foo` override in an unscoped `<style>` block at the bottom of the SFC.
+Vue SFC `<style scoped>` adds `[data-v-xxx]` attribute selectors. Don't write `:global(.dark) .foo` inside a scoped block: Vue drops everything after `:global(.dark)` and emits a plain `.dark { … }`, so the override never reaches `.foo`. That is how ComponentTree's dark mode once broke (team rule 12). `.dark` and `.light` selectors in a scoped block keep their specificity — they work. For simplicity, put any `.dark .foo` override in an unscoped `<style>` block at the bottom of the SFC.
 
 Reka teleports dialog, select and menu content to `<body>`. Scoped styles still reach elements rendered by the component's own template; where Reka creates the element itself (the menu and select content), the ui component styles it with an unscoped block whose classes carry a `ui-` prefix.
 

@@ -17,7 +17,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
    Why: Testcontainers manage lifecycle programmatically — cleaner setup/teardown, no manual docker-compose up.
 
 3. **Use data-testid attributes for Playwright selectors, not CSS classes or aria-labels.**
-   Why: CSS/aria selectors are brittle — break when our `ui/` components or Reka UI change their markup, or labels change. Decided: maintainer, 2026-12-08 (#1992) Test IDs are stable.
+   Why: CSS/aria selectors are brittle — break when our `ui/` components or Reka UI change their markup, or labels change. Test IDs are stable. Decided: maintainer, 2026-12-08 (#1992)
 
 4. **Write tests alongside new functionality, in the same commit.**
    Why: Tests added as follow-up commits get forgotten or deprioritized. Ship tested code, not code then tests.
@@ -29,7 +29,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
 7. **Consistent naming across CLI, UI, and API.** If the CMS button says "Publish", the CLI command is `gazetta publish`, the API endpoint is `/api/publish`. Don't use synonyms (build, deploy, push) for the same action. One word per concept.
 
-8. **Update docs in the same commit as the feature.** When adding or changing user-facing behavior, update the relevant `docs/` page and run `npm run docs:site` in the same commit; CI fails when the generated gazetta.studio pages drift. Decided: maintainer, 2026-12-08 (#1992) Don't leave docs as a follow-up.
+8. **Update docs in the same commit as the feature.** When adding or changing user-facing behavior, update the relevant `docs/` page and run `npm run docs:site` in the same commit; CI fails when the generated gazetta.studio pages drift. Don't leave docs as a follow-up. Decided: maintainer, 2026-12-08 (#1992)
    Why: Docs that lag behind the code mislead users and create extra issues to track.
 
 9. **npm release: bump version, lockfile, commit, tag — all together, AND match CI's Node version.** `[local]`
@@ -376,9 +376,9 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
    - Single-run green CI alone is NOT acceptable evidence to merge a flake fix
    - When the hypothesis turns out wrong (recurrence within a week), reopen the issue with the recurrence evidence and the next hypothesis — don't silently re-attempt without acknowledging the prior failure
 
-36. **Check the model before iterating the prompt.** When an autonomous agent fails on what feels like a "smart enough" task — autocompact thrash, re-reading the same file, "I can't fit this" self-diagnoses — check what model it's running on BEFORE blaming the prompt or the architecture. Bots pass the model explicitly: `DEFAULT_MODEL` (`claude-opus-5-5`) and `LIGHT_MODEL` (`claude-sonnet-5-5`) in `bots/_lib/claude.ts`, both with a 1M context window. (In May 2026 the CLI's default was Sonnet 4.6 with 200K, and long-context bots needed `claude-opus-4-7[1m]`.) Decided: maintainer, 2026-12-08 (#1992)
+36. **Check the model before iterating the prompt.** When an autonomous agent fails on what feels like a "smart enough" task — autocompact thrash, re-reading the same file, "I can't fit this" self-diagnoses — check what model it's running on BEFORE blaming the prompt or the architecture. Bots run on `DEFAULT_MODEL` (`claude-opus-5-5`) from `bots/_lib/claude.ts` unless a call passes `LIGHT_MODEL` (`claude-sonnet-5-5`); both have a 1M context window. (In May 2026 the CLI's default was Sonnet 4.6 with 200K, and long-context bots needed `claude-opus-4-7[1m]`.) Decided: maintainer, 2026-12-08 (#1992)
 
-   **How to apply:** when a bot fails, the first diagnostic question is "what's in the `system.init` event's `model` field of the transcript?" If it's not the model you expect, that's the bug — fix it via `--model` before touching anything else. Per-bot model override is a one-line change in `bots/_lib/claude.ts`; the default is `DEFAULT_MODEL` for all bots per [`design-bots.md`](../../bots/README.md).
+   **How to apply:** when a bot fails, the first diagnostic question is "what's in the `system.init` event's `model` field of the transcript?" If it's not the model you expect, that's the bug — fix it via `--model` before touching anything else. To change one bot's model, pass `model` at that bot's `runClaude` call; changing the default in `bots/_lib/claude.ts` changes every bot; the default is `DEFAULT_MODEL` for all bots per [`design-bots.md`](../../bots/README.md).
 
    **Why:** the mutation-watcher and fix-bot iterations from May 2026 spent meaningful time refactoring prompts (parse-in-prompt → parse-in-TS, source pre-loading, prompt-rewrite for variable body shapes) when the load-bearing constraint was Sonnet 4.6's 200K window. Once Opus 4.7 [1m] landed (PR #314), the autocompact failures stopped — and the pre-load infrastructure we'd built to work around the 200K window became unnecessary, so we reverted it (PR #318). Net: ~150 LOC of speculative work, plus ~3 hours of debugging, that all evaporated when we flipped the model flag.
 
@@ -455,7 +455,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
 42. **On a bot-authored PR, prefer an additive commit on top over amending/rebasing the bot's commits.** When the maintainer asks for a change to a bot's PR (prune a test, fix a residue, tweak a comment), default to a new commit on top of the bot's untouched commits — NOT an interactive-rebase-and-amend of the bot's history. Additive leaves the bot's commits byte-identical, needs no force-push (a plain `git push` works, and the maintainer's account identity fires the `synchronize` CI event normally per rule 34b), and keeps the bot's transcript-referenced SHAs valid.
 
-   **When amend/rebase IS warranted:** only when the change must live INSIDE one of the bot's commits for the TDD contract to hold — e.g. editing the failing-test commit of fix-bot's two-commit PRs so commit-1-fails-in-isolation still holds. Decided: maintainer, 2026-12-08 (#1992) That's the review-prs skill's three-gate destructive workflow. It's the exception, not the default.
+   **When amend/rebase IS warranted:** only when the change must live INSIDE one of the bot's commits for the TDD contract to hold — e.g. editing the failing-test commit of fix-bot's two-commit PRs so commit-1-fails-in-isolation still holds. That's the review-prs skill's three-gate destructive workflow. It's the exception, not the default. Decided: maintainer, 2026-12-08 (#1992)
 
    **The skill over-indexed on the destructive path.** review-prs documents an elaborate three-confirmation force-push-to-bot-branch workflow for pruning. That ceremony is correct for amending the bot's commits, but most maintainer-requested tweaks don't need it — an additive commit sidesteps the destructive-rebase concern entirely. Reach for the lighter tool first.
 
