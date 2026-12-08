@@ -146,11 +146,17 @@ describe('background scan of language versions', () => {
     await scanner.scanAll()
     seen.clear()
 
-    // A fragment save names the fragment only; its French version may be what changed.
-    const headerFr = site.fragmentLocales.get('header')!.locales.get('fr')!
-    site.fragmentLocales.get('header')!.locales.set('fr', { ...headerFr, content: { changed: true } })
+    // A fragment save names the fragment only, so every language version may have changed.
+    const headerLocales = site.fragmentLocales.get('header')!
+    const headerEn = site.fragments.get('header')!
+    const headerFr = headerLocales.locales.get('fr')!
+    const newEn = { ...headerEn, content: { changed: 'en' } }
+    site.fragments.set('header', newEn)
+    headerLocales.default = newEn
+    headerLocales.locales.set('fr', { ...headerFr, content: { changed: 'fr' } })
     await scanner.rescan({ kind: 'fragment', name: 'header' })
 
-    expect(last(seen, pathOf(site, 'fragment', 'header', 'fr')).manifest.content).toEqual({ changed: true })
+    expect(last(seen, pathOf(site, 'fragment', 'header')).manifest.content).toEqual({ changed: 'en' })
+    expect(last(seen, pathOf(site, 'fragment', 'header', 'fr')).manifest.content).toEqual({ changed: 'fr' })
   }, 30_000)
 })
