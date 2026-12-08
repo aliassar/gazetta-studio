@@ -62,6 +62,10 @@ below), the input pre-fills with a model-generated description after
 upload. Type into the input to override; the in-flight suggestion
 aborts when you start typing.
 
+Uploading a file under the name of an existing asset replaces that
+asset's file. The asset keeps its alt text and focal point, unless you
+type a new alt text in the upload row.
+
 ### Locale-bytes upload (when active locale ≠ default)
 
 If the **active locale** is not the site's default locale, and you

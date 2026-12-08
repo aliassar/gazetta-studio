@@ -24,8 +24,8 @@ import { recordWrite, type WrittenItem } from '../history-recorder.js'
 import type { AssetManifest } from '../schema/types.js'
 import type { StorageProvider } from '../types.js'
 import type { UploadAnalyzer } from './analyze.js'
-import { AssetStorageError } from './errors.js'
-import { manifestPath, writeManifest } from './manifest.js'
+import { AssetManifestCorruptError, AssetManifestNotFoundError, AssetStorageError } from './errors.js'
+import { manifestPath, readManifest, writeManifest } from './manifest.js'
 import type { UploadPolicy } from './validate.js'
 import type { UploadPreprocessor } from './preprocess.js'
 import { byteStreamFrom, processUploadBytes } from './process-bytes.js'
@@ -105,6 +105,9 @@ export async function ingestAsset(input: IngestInput): Promise<IngestResult> {
     analyzers: input.analyzers,
   })
   const { fields } = processed
+  // A same-name upload replaces the asset's bytes; its alt and focal
+  // point describe the asset, so they survive unless the upload sets alt.
+  const previous = await readPreviousManifest(input.storage, input.assetsRoot, canonicalName)
 
   const bytesPath = `${input.assetsRoot}/${processed.primary.path}`
   const manifest: AssetManifest = {
@@ -118,7 +121,8 @@ export async function ingestAsset(input: IngestInput): Promise<IngestResult> {
     width: fields.width,
     height: fields.height,
     variants: fields.variants,
-    alt: input.alt,
+    alt: input.alt ?? previous?.alt ?? null,
+    ...(previous?.focalPoint ? { focalPoint: previous.focalPoint } : {}),
     ...(fields.animated !== undefined ? { animated: fields.animated } : {}),
     ...(fields.frames !== undefined ? { frames: fields.frames } : {}),
     ...(fields.duration !== undefined ? { duration: fields.duration } : {}),
@@ -173,6 +177,19 @@ export async function ingestAsset(input: IngestInput): Promise<IngestResult> {
   }
 
   return { manifest, bytesPath }
+}
+
+async function readPreviousManifest(
+  storage: StorageProvider,
+  assetsRoot: string,
+  name: string,
+): Promise<AssetManifest | null> {
+  try {
+    return await readManifest(storage, assetsRoot, name)
+  } catch (err) {
+    if (err instanceof AssetManifestNotFoundError || err instanceof AssetManifestCorruptError) return null
+    throw err
+  }
 }
 
 /**
