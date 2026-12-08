@@ -36,9 +36,12 @@ Like Phase 2 skills, the output is prose-with-Decisions above + JSONL fence belo
   "summary": "<one-sentence problem statement>",
   "suggested_action": "<one-sentence starting point for the fix; cites design doc + path/line when applicable>",
   "confidence": <0-100>,
-  "rule": "<doc-name>.md[#anchor] | <file-name>:<line>"
+  "rule": "<doc-name>.md[#anchor] | <file-name>:<line>",
+  "recipe": "simplify"
 }
 ```
+
+`recipe` is optional: only the simplify lens sets it, and review-bot routes those candidates to its `simplify` recipe.
 
 Fields differ from Phase 2 findings:
 - `area` (path) replaces `file` + `line` (candidates are area-scoped, not line-scoped — though the `suggested_action` may include specific line refs)
@@ -71,7 +74,7 @@ Lenses available (mirror the Phase 2 angle skills):
 | **types** | Stub-throws, schema/type duplication, anemic models, stringly-typed APIs |
 | **comments** | Areas with high comment-rot density (heuristic; rarely worth a candidate) |
 | **correctness** (general bugs, dead code) | Code that's clearly wrong or unreachable but hasn't been flagged |
-| **simplify** | Areas with high complexity / unnecessary abstraction (rare; usually scope creep) |
+| **simplify** | One behaviour-preserving refactor (design-code-review.md S2): an option, parameter or interface with one caller or none; a pass-through wrapper that only forwards a call; a near-duplicate of an existing helper (team rule 15: extract at 3+ callers, or at the second copy for logic that must stay in step; inline an abstraction with fewer). Skip rule-18 structure (separated concerns, capability interfaces some implementation lacks, dependency-injection seams) and anything the published `gazetta` package exports. Emit with `type: "style"` and `"recipe": "simplify"`; give the caller count in `suggested_action`. |
 
 ### 3. Always-load context (anchored on dev-process language)
 

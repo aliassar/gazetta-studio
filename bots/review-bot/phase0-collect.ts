@@ -13,7 +13,7 @@ const execFileAsync = promisify(execFile)
 
 export type RunCmd = (cmd: string, args: readonly string[]) => Promise<string>
 
-const defaultRun: RunCmd = async (cmd, args) => {
+export const defaultRun: RunCmd = async (cmd, args) => {
   const { stdout } = await execFileAsync(cmd, [...args], { maxBuffer: 50 * 1024 * 1024 })
   return stdout
 }

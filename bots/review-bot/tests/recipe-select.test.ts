@@ -105,3 +105,19 @@ describe('selectRecipe — falls through when the deletion is not clearly inert'
     },
   )
 })
+
+describe('selectRecipe — simplify (design-code-review.md S1, S2)', () => {
+  it('routes a candidate the simplify lens marked to simplify, whatever its type', () => {
+    for (const type of ['style', 'architecture', 'correctness'] as CandidateType[]) {
+      expect(
+        selectRecipe({ type, summary: 'wrapper only forwards', suggested_action: 'inline it', recipe: 'simplify' }),
+      ).toBe('simplify')
+    }
+  })
+
+  it('a candidate without the mark keeps its type recipe', () => {
+    expect(selectRecipe({ type: 'style', summary: 'wrapper only forwards', suggested_action: 'inline it' })).toBe(
+      'tdd-first',
+    )
+  })
+})

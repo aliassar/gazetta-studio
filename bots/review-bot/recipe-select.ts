@@ -2,7 +2,9 @@
  * Recipe selector — maps a candidate to the Agent A recipe file the
  * orchestrator composes onto the shared agent-a.md base.
  *
- * Two layers:
+ * Three layers:
+ *   0. A candidate audit-area's simplify lens marked (`recipe: 'simplify'`)
+ *      selects `simplify`.
  *   1. A narrow, conservative override: a candidate whose suggested
  *      action is a pure, no-behavior-change deletion selects
  *      `mechanical-cleanup`.
@@ -25,10 +27,10 @@ import type { Candidate, CandidateType } from './candidates.js'
  * once a recipe it doesn't list ships, the entry is cleared
  * (design-code-review.md S3).
  */
-export const RECIPE_NAMES = ['tdd-first', 'coverage-shape', 'mechanical-cleanup'] as const
+export const RECIPE_NAMES = ['tdd-first', 'coverage-shape', 'mechanical-cleanup', 'simplify'] as const
 export type RecipeName = (typeof RECIPE_NAMES)[number]
 
-export type RecipeInput = Pick<Candidate, 'type' | 'summary' | 'suggested_action'>
+export type RecipeInput = Pick<Candidate, 'type' | 'summary' | 'suggested_action' | 'recipe'>
 
 const RECIPE_BY_TYPE: Record<CandidateType, RecipeName> = {
   // Bug-class candidates: failing-test → fix is the right shape.
@@ -75,6 +77,8 @@ export function isPureDeletionCandidate(candidate: RecipeInput): boolean {
 }
 
 export function selectRecipe(candidate: RecipeInput): RecipeName {
+  // audit-area's simplify lens marks its candidates (design-code-review.md S1, S2).
+  if (candidate.recipe === 'simplify') return 'simplify'
   if (isPureDeletionCandidate(candidate)) return 'mechanical-cleanup'
   return RECIPE_BY_TYPE[candidate.type]
 }

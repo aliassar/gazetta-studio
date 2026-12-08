@@ -26,6 +26,7 @@ the specific RESULT format Agent A emits on success.
 | `tdd-first.md` | `correctness`, `security`, `architecture`, `types`, `comments`, `style` | Failing test commit → fix commit |
 | `coverage-shape.md` | `tests` (coverage gap) | Single test commit against working code, with anti-tautology counterfactuals |
 | `mechanical-cleanup.md` | `comments`, `tests`, `correctness` whose suggested action is a pure, no-behavior-change deletion | Single deletion-only commit; zero references + green suite instead of a counterfactual |
+| `simplify.md` | Candidates audit-area's simplify lens marks with `"recipe": "simplify"` (design-code-review.md S1, S2) | Single behaviour-preserving refactor commit; caller counts + green suite and build instead of a counterfactual |
 
 The candidate → recipe mapping lives in `../../recipe-select.ts`.
 The candidate's type decides (typed exhaustive switch — adding a new

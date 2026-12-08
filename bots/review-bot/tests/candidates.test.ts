@@ -104,3 +104,23 @@ describe('rankCandidates', () => {
     expect(rankCandidates(cs)).toEqual([])
   })
 })
+
+describe('parseCandidatesFence — recipe mark', () => {
+  const base = {
+    area: 'a/',
+    type: 'style',
+    severity: 'NIT',
+    summary: 's',
+    suggested_action: 'x',
+    confidence: 90,
+    rule: 'r.md',
+  }
+
+  it('keeps recipe: "simplify"', () => {
+    expect(parseCandidatesFence(JSON.stringify({ ...base, recipe: 'simplify' }))[0]?.recipe).toBe('simplify')
+  })
+
+  it('drops an unknown recipe value', () => {
+    expect(parseCandidatesFence(JSON.stringify({ ...base, recipe: 'tdd-first' }))[0]).not.toHaveProperty('recipe')
+  })
+})

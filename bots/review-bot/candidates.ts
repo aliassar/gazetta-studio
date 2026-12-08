@@ -11,6 +11,7 @@
  *   - suggested_action   (one-sentence starting point Agent A reads)
  *   - confidence         (0-100; ≥80 floor)
  *   - rule               (doc.md[#anchor] | file:line citation)
+ *   - recipe             (optional; "simplify" from the simplify lens)
  */
 
 type CandidateSeverity = 'CRITICAL' | 'IMPORTANT' | 'NIT'
@@ -24,6 +25,8 @@ export interface Candidate {
   suggested_action: string
   confidence: number
   rule: string
+  /** Set by audit-area's simplify lens; routes the candidate to the `simplify` recipe. */
+  recipe?: 'simplify'
 }
 
 const VALID_TYPES = new Set<CandidateType>([
@@ -68,6 +71,7 @@ export function parseCandidatesFence(fenceBody: string): Candidate[] {
           suggested_action: raw.suggested_action ?? '',
           confidence: raw.confidence,
           rule: raw.rule ?? '',
+          ...(raw.recipe === 'simplify' ? { recipe: 'simplify' as const } : {}),
         })
       }
     } catch {

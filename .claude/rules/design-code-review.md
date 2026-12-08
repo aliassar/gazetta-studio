@@ -293,7 +293,9 @@ Phase 3 — Make the change  (Agent A)
     no-behavior-change deletion: one deletion-only commit, with zero
     references and a green suite in place of a counterfactual; the
     orchestrator rejects a diff that adds lines, and Agent B is told
-    to treat any behavior change as CRITICAL). New recipes land at
+    to treat any behavior change as CRITICAL) + `simplify` (candidates
+    audit-area's simplify lens marks with `"recipe": "simplify"`; see
+    "Simplify recipe, skip expiry and churn brake" below). New recipes land at
     prompts/recipes/<shape>.md + one switch arm in `recipe-select.ts`
   - Agent A follows the recipe's commit shape + anti-tautology
     discipline; tdd-first emits 2 commits, coverage-shape emits 1
