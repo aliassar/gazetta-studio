@@ -271,3 +271,31 @@ describe('broken-links route set (#1294)', () => {
     expect(issues).toEqual([])
   })
 })
+
+describe('broken-links: schemes and relative links', () => {
+  async function run(site: Site, pageItem: SavedItem, html: string) {
+    return brokenLinks.validate({
+      stage: 'background',
+      site,
+      contentRoot: stubRoot,
+      storage: stubStorage,
+      scope: { kind: 'background', item: pageItem, manifest: { template: 't', content: {} } },
+      renderedOutput: renderedAs(html),
+    })
+  }
+
+  it('skips any link with a URI scheme, such as sms: and geo:', async () => {
+    const site = buildSite({ home: '/' })
+    const issues = await run(site, item, `<a href="sms:+1234">s</a> <a href="geo:37.78,-122.4">g</a>`)
+    expect(issues).toEqual([])
+  })
+
+  it('resolves relative links against the page route', async () => {
+    const site = buildSite({ home: '/', about: '/about', 'blog/post': '/blog/post' })
+    const postItem: SavedItem = { kind: 'page', name: 'blog/post', itemPath: 'pages/blog/post/page.json' }
+    const issues = await run(site, postItem, `<a href="../about">a</a> <a href="missing">m</a>`)
+    expect(issues).toHaveLength(1)
+    expect(issues[0].subject).toBe('missing')
+    expect(issues[0].message).toContain('/blog/missing')
+  })
+})
