@@ -136,6 +136,66 @@ describe('POST /api/assets', () => {
     expect(body.manifest.alt).toBeNull()
   })
 
+  it('keeps alt and focal point when a file is re-uploaded under the same name (#1349)', async () => {
+    const { app } = buildApp()
+    const first = await jpegBuffer()
+    const up1 = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({
+        file: { name: 'hero.jpg', bytes: new Uint8Array(first), type: 'image/jpeg' },
+        name: 'hero',
+        alt: 'Red banner',
+      }),
+    })
+    expect(up1.status).toBe(201)
+    const patch = await app.request('/api/v1/assets/hero', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ focalPoint: { x: 0.25, y: 0.75 } }),
+    })
+    expect(patch.status).toBe(200)
+
+    const second = await sharp({
+      create: { width: 80, height: 60, channels: 3, background: { r: 200, g: 10, b: 10 } },
+    })
+      .jpeg()
+      .toBuffer()
+    const up2 = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({
+        file: { name: 'hero.jpg', bytes: new Uint8Array(second), type: 'image/jpeg' },
+        name: 'hero',
+      }),
+    })
+    expect(up2.status).toBe(201)
+    const body = await up2.json()
+    expect(body.manifest.width).toBe(80)
+    expect(body.manifest.alt).toBe('Red banner')
+    expect(body.manifest.focalPoint).toEqual({ x: 0.25, y: 0.75 })
+
+    const onDisk = JSON.parse(await readFile(join(testDir, 'assets/hero.asset.json'), 'utf-8'))
+    expect(onDisk.alt).toBe('Red banner')
+    expect(onDisk.focalPoint).toEqual({ x: 0.25, y: 0.75 })
+  })
+
+  it('a re-upload that sets alt replaces the old alt', async () => {
+    const { app } = buildApp()
+    const bytes = await jpegBuffer()
+    for (const alt of ['Old alt', 'New alt']) {
+      const res = await app.request('/api/v1/assets', {
+        method: 'POST',
+        body: multipartForm({
+          file: { name: 'hero.jpg', bytes: new Uint8Array(bytes), type: 'image/jpeg' },
+          name: 'hero',
+          alt,
+        }),
+      })
+      expect(res.status).toBe(201)
+    }
+    const onDisk = JSON.parse(await readFile(join(testDir, 'assets/hero.asset.json'), 'utf-8'))
+    expect(onDisk.alt).toBe('New alt')
+  })
+
   it('400s when file field is missing', async () => {
     const { app } = buildApp()
     const res = await app.request('/api/v1/assets', {
