@@ -56,7 +56,8 @@ Four things make this work:
 4. **`` html`…` ``** — the escaping template tag from `gazetta`. An
    `alt` can contain `"` (typed by an author, or filled in by an AI
    suggestion), which would end the attribute early; the tag escapes
-   every interpolated value. Outside the tag, escape a value yourself
+   every interpolated value except `raw()` and rendered children,
+   which it inserts as they are. Outside the tag, escape a value yourself
    with `escapeHtml()`, also exported from `gazetta`.
 
 ## Schema helpers

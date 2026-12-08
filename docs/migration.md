@@ -154,7 +154,7 @@ const schema = z.object({
 ```
 
 Resolved shape: `{ url, title, description, size, mime }` — the
-template renders `<a href="${content.whitepaper.url}" download>${content.whitepaper.title}</a>`.
+template renders `` html`<a href="${content.whitepaper.url}" download>${content.whitepaper.title}</a>` ``, so the tag escapes the URL and the title.
 
 ### Optional asset
 
