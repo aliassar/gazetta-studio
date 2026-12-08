@@ -323,6 +323,45 @@ Past-PR feedback loop (`bots/review-bot/past-pr.ts`): before investigating, chec
 
 Compaction (`bots-compact.yml` weekly): rewrites lessons-learned from skip-list + reviewer-log patterns. Same shape as dead-code-watcher's compactor.
 
+### Simplify recipe, skip expiry and churn brake (#1981)
+
+Review-bot proposed almost nothing after mid-November: Phase 0 scored too few areas (#1980), and skip entries kept whole trees out for good. These decisions add KISS/YAGNI refactors and let old skips lapse.
+
+**S1 — A `simplify` recipe.** A fourth recipe beside `tdd-first`, `coverage-shape` and `mechanical-cleanup`, for refactors that keep behaviour the same. One PR per run. Like `mechanical-cleanup`, the safety net is the existing tests passing, with no new failing test; Agent B treats any behaviour change as CRITICAL.
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| Each simplify PR also adds a test pinning today's behaviour | More test churn and larger PRs |
+| No new recipe; leave KISS/YAGNI to the review angles | Review angles judge diffs someone else wrote; nothing proposes the refactors |
+
+**S2 — What the simplify lens looks for.** audit-area's simplify lens flags three things: options, parameters or interfaces with one caller or none; pass-through wrappers that only forward a call; and near-duplicates of an existing helper, applying team rule 15 both ways (extract shared code at 3+ callers, inline an abstraction with fewer).
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| Also speculative generality (code for cases that don't exist yet) | Depends on judgment about future plans, so it would bring the most false positives and closed PRs; can be added once the three checkable items work |
+
+**S3 — Skip entries expire after 60 days.** An entry drops off 60 days after it was added (`addedAt`) unless the bot or the maintainer renews it. Entries recorded because no recipe fit (reason `stuck`) are also cleared when a new recipe ships.
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| Expire after 90 days | Same rule with a longer window |
+| Keep entries permanent; the maintainer removes them by hand | Entries such as `packages/gazetta/tests/` keep whole trees out for good |
+
+**S4 — A churn brake.** Review-bot counts its last 10 simplify PRs; while more were closed than merged, it picks another recipe or does nothing.
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| No brake; closed PRs only add skip entries | A run of unwanted refactors keeps costing review time |
+| At most one open simplify PR at a time | Limits volume but not PRs the maintainer keeps closing |
+
 ### Workflow
 
 ```yaml
