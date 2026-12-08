@@ -13,7 +13,7 @@ A template that uses one image asset:
 
 ```ts
 // templates/hero/index.tsx
-import type { TemplateFunction } from 'gazetta'
+import { html, type TemplateFunction } from 'gazetta'
 import { z } from 'zod'
 import { embeddedAsset, type Content } from 'gazetta/schema'
 
@@ -23,7 +23,7 @@ export const schema = z.object({
 })
 
 const render: TemplateFunction<Content<typeof schema>> = ({ content }) => ({
-  html: `
+  html: html`
     <section>
       <img
         src="${content.hero.url}"
@@ -41,7 +41,7 @@ const render: TemplateFunction<Content<typeof schema>> = ({ content }) => ({
 export default render
 ```
 
-Three things make this work:
+Four things make this work:
 
 1. **`embeddedAsset({ accept: ['image'] })`** — schema helper that
    declares "this field is an asset reference; the picker should only
@@ -53,6 +53,11 @@ Three things make this work:
    `{ _asset: "hero" }`.
 3. **`content.hero.url`** — at render time, the resolver has already
    read the asset manifest and constructed the URL.
+4. **`` html`…` ``** — the escaping template tag from `gazetta`. An
+   `alt` can contain `"` (typed by an author, or filled in by an AI
+   suggestion), which would end the attribute early; the tag escapes
+   every interpolated value. Outside the tag, escape a value yourself
+   with `escapeHtml()`, also exported from `gazetta`.
 
 ## Schema helpers
 
@@ -134,7 +139,7 @@ type ResolvedEmbeddedAsset = {
 Notes:
 - **`alt` is always a string.** The three-state model (`string`, `''`,
   `null`) lives at the manifest layer; the resolver folds `null` to
-  `''` so templates can `alt="${content.hero.alt}"` without conditional
+  `''` so templates can write `` html`alt="${content.hero.alt}"` `` without conditional
   logic. Decorative images render `alt=""` — correct per WCAG.
 - **`srcset` is null when there's nothing useful to put in it.** SVG
   is vector; animated images don't have a width ladder; manifests
@@ -263,7 +268,7 @@ const schema = z.object({
 
 const render: TemplateFunction<Content<typeof schema>> = ({ content }) => ({
   html: content.hero
-    ? `<img src="${content.hero.url}" alt="${content.hero.alt}">`
+    ? html`<img src="${content.hero.url}" alt="${content.hero.alt}">`
     : '',
   css: '',
   js: '',
@@ -276,7 +281,7 @@ The browser does the cropping via `object-position` driven by the
 focal point:
 
 ```ts
-html: `
+html: html`
   <picture style="aspect-ratio: 16/9">
     <img
       src="${content.hero.url}"

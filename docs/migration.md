@@ -62,7 +62,8 @@ fields:
 
 ```diff
  const render: TemplateFunction<Content<typeof schema>> = ({ content }) => ({
-   html: `
+-  html: `
++  html: html`
 -    <img src="${content.image}">
 +    <img
 +      src="${content.image.url}"
@@ -80,6 +81,10 @@ fields:
 The minimum migration is just `${content.image}` → `${content.image.url}`.
 Adding `srcset`, `width`, `height`, and `alt` improves performance and
 accessibility but isn't strictly required to compile.
+
+Build the markup with the `html` tag from `gazetta` (`import { html } from 'gazetta'`):
+it escapes `url` and `alt`, so an `alt` containing `"` can't end the
+attribute early. See [Escaping content](templates.md#escaping-content).
 
 ### 5. Upload the existing images to the library
 
@@ -162,7 +167,7 @@ The render body becomes conditional:
 
 ```ts
 import { z } from 'zod'
-import type { TemplateFunction } from 'gazetta'
+import { html, type TemplateFunction } from 'gazetta'
 import { embeddedAsset, type Content } from 'gazetta/schema'
 
 export const schema = z.object({
@@ -172,7 +177,7 @@ export const schema = z.object({
 
 const render: TemplateFunction<Content<typeof schema>> = ({ content }) => ({
   html: content?.image
-    ? `<img src="${content.image.url}" alt="${content.image.alt}">`
+    ? html`<img src="${content.image.url}" alt="${content.image.alt}">`
     : '',
   css: '',
   js: '',

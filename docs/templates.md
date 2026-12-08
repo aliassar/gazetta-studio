@@ -88,6 +88,8 @@ What the tag inserts as is:
 | Rendered children | `${children}`, or one child as `${children[0]}`. See [Composite templates](#composite-templates) |
 | The tag's own results, and arrays of them | ``${items.map(item => html`<li>${item.label}</li>`)}``, with no `.join()` |
 
+To escape a value outside the tag, use `escapeHtml(text)`, also exported from `gazetta`.
+
 Use `raw()` only for Markdown and rich-text fields. A plain text field passed to `raw()` publishes whatever was typed into it. A value the tag doesn't know, such as an object with an `html` key, is escaped.
 
 Field values stay strings, and so does `c.html` on each child. The tag returns a string object, which works wherever a string does; the renderer turns it into a plain string.
