@@ -13,23 +13,23 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 1. **No auto-save in CMS.** Edits stay in memory until explicit save. Preview uses POST with draft content overrides.
    Why: Auto-save doesn't fit the CMS UX — content authors need control over when changes are persisted.
 
-2. **Use testcontainers for Docker-based integration tests, not docker-compose.**
+2. **Use testcontainers for Docker-based integration tests.** Testcontainers starts and stops the containers, including the root `docker-compose.yml` through `DockerComposeEnvironment` (`apps/admin/tests/docker.test.ts`); never ask anyone to run `docker compose up` by hand. Image choice: rule 44. Decided: maintainer, 2026-12-08 (#NNNN)
    Why: Testcontainers manage lifecycle programmatically — cleaner setup/teardown, no manual docker-compose up.
 
 3. **Use data-testid attributes for Playwright selectors, not CSS classes or aria-labels.**
-   Why: CSS/aria selectors are brittle — break when PrimeVue updates or labels change. Test IDs are stable.
+   Why: CSS/aria selectors are brittle — break when our `ui/` components or Reka UI change their markup, or labels change. Decided: maintainer, 2026-12-08 (#NNNN) Test IDs are stable.
 
 4. **Write tests alongside new functionality, in the same commit.**
    Why: Tests added as follow-up commits get forgotten or deprioritized. Ship tested code, not code then tests.
 
 5. **Types infer from Zod schema — single source of truth.**
-   Use `type Content = z.infer<typeof schema>` and `TemplateFunction<Content>`. Don't duplicate types manually.
+   Use `type Content = z.infer<typeof schema>` and `TemplateFunction<Content>`. Don't duplicate types manually. When the schema uses `embeddedAsset()`, `downloadable()` or `fontAsset()`, use `Content<typeof schema>` from `gazetta/schema` instead: `z.infer` gives the reference shape, not the resolved one. Decided: maintainer, 2026-12-08 (#NNNN)
 
 6. **Content, not props.** The CMS vocabulary is "content" — matches what content authors see. Don't use React terminology (props) in CMS/template code.
 
 7. **Consistent naming across CLI, UI, and API.** If the CMS button says "Publish", the CLI command is `gazetta publish`, the API endpoint is `/api/publish`. Don't use synonyms (build, deploy, push) for the same action. One word per concept.
 
-8. **Update docs in the same commit as the feature.** When adding or changing user-facing behavior, update getting-started.md and gazetta.studio docs in the same commit. Don't leave docs as a follow-up.
+8. **Update docs in the same commit as the feature.** When adding or changing user-facing behavior, update the relevant `docs/` page and run `npm run docs:site` in the same commit; CI fails when the generated gazetta.studio pages drift. Decided: maintainer, 2026-12-08 (#NNNN) Don't leave docs as a follow-up.
    Why: Docs that lag behind the code mislead users and create extra issues to track.
 
 9. **npm release: bump version, lockfile, commit, tag — all together, AND match CI's Node version.** `[local]`
@@ -43,6 +43,8 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
    git push && git push --tags
    ```
    `npm version -w` updates package.json and lockfile but does NOT commit or tag (disabled for workspaces). Must do it manually.
+
+   A release candidate is tagged `vX.Y.Z-rc.N` and publishes to the `rc` dist-tag; `publish.yml` refuses any other prerelease suffix. `gz` shares the version number but ships separately: run `gz-release.yml` by hand with the same tag. Decided: maintainer, 2026-12-08 (#NNNN)
 
    **Why `npm run docs:site`:** the generated docs pages show the package version in their banner (`sites/gazetta.studio/scripts/docs-pages.ts`), and CI fails when they don't match, so a bump commit without them breaks `main`. Decided: maintainer, 2026-11-01 (#1646)
 
@@ -62,9 +64,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
    Before pushing CI changes, check: default parallelism settings, async import behavior, file watcher side effects, and timing differences between local and CI. One fact-check round saves multiple CI push-fix cycles.
    Why: The e2e CI setup took 5 pushes because we assumed Playwright defaults, SSE timing, and Vite import behavior without verifying.
 
-12. **Dark mode CSS: use non-scoped `<style>` block, not `:global(.dark)` in scoped styles.**
-   Scoped selectors get `[data-v-xxx]` attributes which beat `:global(.dark)` in specificity. Put dark overrides in a separate `<style>` (no `scoped`) using `.dark .component-name` selectors. Follow PreviewPanel's pattern.
-   Why: ComponentTree dark mode was broken — `:global(.dark) .node-root .node-label` lost to `.node-root .node-label[data-v-xxx]`.
+12. **Dark mode CSS: see [`css-theming.md`](css-theming.md).** Tokens flip the theme; for the rare `.dark .foo` override, its "Specificity and scoping" section explains why it goes in an unscoped `<style>` block, not `:global(.dark)` inside a scoped one. Decided: maintainer, 2026-12-08 (#NNNN)
 
 13. **Vite dev: pre-scan custom editors in `optimizeDeps.entries` + include JSX auto-runtime explicitly.**
    When Vite finds a new dep at runtime (after initial optimization), it fires `optimized dependencies changed. reloading` — a full page reload that wipes editor state mid-session. Custom editors under `admin/editors/*.tsx` must be listed in `optimizeDeps.entries`, and `'react/jsx-dev-runtime'` / `'react/jsx-runtime'` must be in `optimizeDeps.include` (the scanner can't see them — they're injected by esbuild at transform time).
@@ -75,8 +75,9 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
    Why: Discovered while diagnosing #122. The React warning on its own didn't break things, but it compounded with the Vite reload bug.
 
 15. **Apply SOLID principles to every change.**
-   Single responsibility (one module = one reason to change — e.g. `sidecars.ts` owns sidecar I/O, nothing else), open/closed (extend via injection — `compareTargets` takes `scanTemplates` as an option rather than hard-coding the default), Liskov (substitutable providers — `StorageProvider` contract), interface segregation (narrow interfaces like `SourceSidecarWriter { writeFor, invalidate }` rather than god objects), dependency inversion (routes depend on the `SourceSidecarWriter` interface, not on `createSourceSidecarWriter`).
+   Single responsibility (one module = one reason to change — e.g. `sidecars.ts` owns sidecar I/O, nothing else), open/closed (extend via injection — `compareTargets` takes `scanTemplates` as an option rather than hard-coding the default), Liskov (substitutable providers — `StorageProvider` contract), interface segregation (narrow bindings like `DepRelation` in `dep-sidecars.ts`, one per relation, rather than god objects), dependency inversion (routes depend on an injected `StorageProvider`, not on a concrete provider). Decided: maintainer, 2026-12-08 (#NNNN)
    Extract shared code once it has 3 or more callers; with fewer, keep it inline. Separating concerns that are already distinct is the exception (rule 18). Decided: maintainer, 2026-12-08 (#1991)
+   Before writing new code, reuse an existing helper if one fits. Logic whose copies must stay in step (permission checks, validation, path or name parsing) is extracted at the second copy: a fix that reaches one copy and misses the other is the risk. Decided: maintainer, 2026-12-08 (#NNNN)
    Why: Explicit user preference, reinforced in every major refactor of the performance work.
 
 16. **Rebase is the default git strategy.**
@@ -156,7 +157,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
    Example: the CMS feature audit produced 22 categories of features modern CMSes ship; 13 were genuinely new to the roadmap. Captured in [`docs/audits/cms-feature-audit.md`](../../docs/audits/cms-feature-audit.md), driving [`ROADMAP.md`](../../ROADMAP.md) and [`docs/non-goals.md`](../../docs/non-goals.md). Without these durable artifacts the analysis would have died with the conversation.
 
 22. **Every kind of work has a durable artifact home; if a session ends without producing it, the work dies.**
-   The resumability contract: feature designs go in `design-{feature}.md` + `-implementation.md`; ADRs go in `docs/adr/`; domain language goes in `CONTEXT.md`; research goes in `docs/audits/`; strategic priorities go in `ROADMAP.md`; non-goals go in `docs/non-goals.md`; lessons go here in `team-preferences.md`. See [`feature-design-process.md`](feature-design-process.md) for the full mapping.
+   The resumability contract: feature designs go in `design-{feature}.md` (with its `## Cut sequence`), and in-flight cut state in the GitHub planner issue and cut issues (ADR-0015); ADRs go in `docs/adr/`; domain language goes in `CONTEXT.md`; research goes in `docs/audits/`; strategic priorities go in `ROADMAP.md`; non-goals go in `docs/non-goals.md`; lessons go here in `team-preferences.md`. See [`feature-design-process.md`](feature-design-process.md) for the full mapping. Decided: maintainer, 2026-12-08 (#NNNN)
 
    Why: long conversations produce work in many shapes. Without designated homes, only feature-design work tends to survive (because the design-doc pattern is established); strategic prioritization, research, fact-check findings, and process conventions all die in transcripts. Naming a home for each kind of work makes "is this resumable?" answerable.
 
@@ -183,7 +184,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
    - **`design-scale.md`'s envelope is the gate, not a future goal.** Implementation cuts that say "we'll add a sidecar later if perf becomes a concern" violate this — the sidecar IS the perf design.
 
-   - **Synthetic-site benchmarks are the gate.** When in doubt, run against `tests/_helpers/synthetic-site.ts`'s 5K-page generator (per `design-scale.md` Cut 1's perf-regression CI work).
+   - **Synthetic-site benchmarks are the gate.** When in doubt, run against `packages/gazetta/tests/_helpers/synthetic-site.ts`'s 5K-page generator; the benches (`*.bench.ts`) run locally, not in CI. Decided: maintainer, 2026-12-08 (#NNNN)
 
    Why: the asset-refs sidecar grilling that locked per-edge files (`design-media-implementation.md`) was driven precisely by the 5K-page measurement (walk-on-demand at 5K = ~30s on cloud, sidecar = ~5ms). Same logic generalizes: every cross-cutting check needs a sidecar OR an explicit declaration that the walk cost is acceptable at envelope.
 
@@ -263,7 +264,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
    Example: ADR-0015 retired the `design-{feature}-implementation.md` artifact. The old impl doc carried at least 5 distinct contracts: cut-by-cut status tracking, per-cut SOLID checks, per-cut Tests enumeration, deferred-items list, lessons-learned. Cut 5's first commit replaced Phase 4 of `feature-design-process.md` with the new tracking-issue + sub-issue model and preserved cut tracking (via GitHub state) + deferred items (via Cut 7's consolidation), but **silently dropped the per-cut SOLID + Tests requirement.** Caught at PR review by the maintainer asking "do we still have SOLID check and other requirements for cuts?" Closed via commit `ac77dc3` adding the sub-issue body convention (`## SOLID`, `## Tests` sections). The discipline that would have caught this at design time: when shipping the retirement, enumerate the artifact's contracts and confirm each one's new home BEFORE merging.
 
-31. **TDD-first ordering when delegating to AI agents.** When asking Claude (or any agent) to add or fix behavior in a non-trivial module, write the test first in its own commit, confirm it fails, then ask the agent to implement. Tell the agent explicitly "do not modify the failing tests" — agents will otherwise weaken assertions to make red turn green.
+31. **TDD-first ordering when delegating to AI agents.** When asking Claude (or any agent) to add or fix behavior in a non-trivial module, write the test first in its own commit, confirm it fails, then ask the agent to implement. Tell the agent explicitly "do not modify the failing tests" — agents will otherwise weaken assertions to make red turn green. fix-bot keeps this two-commit shape; feature-bot makes one commit, and its reviewer separates tests from implementation by path and reverts the implementation to check the tests fail (`design-feature-bot.md`). Decided: maintainer, 2026-12-08 (#NNNN)
 
    **Why:** the dominant failure mode of AI-generated tests is **tautological assertions** — the agent writes implementation first, observes the output, then writes tests that assert on the observed output. The test passes; it proves nothing. ThoughtWorks Tech Radar (Vol 34, "AI-aided test-first development") and Anthropic's own engineering posture converge on TDD ordering as the single highest-leverage correctness pattern with AI. Industry-cited mutation scores on LLM-generated tests written-after-implementation hover around 20% — meaning ~80% of injected faults survive the test suite.
 
@@ -320,11 +321,11 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
    **The only exceptions** are operations where main IS the working tree by design — none currently exist in this project. If one ever does, document it explicitly here.
 
-34. **Know the GitHub Actions trigger gotchas.** Four sharp edges that cost real time when missed; each has a one-line workaround once you know the cause.
+34. **Know the GitHub Actions trigger gotchas.** Six sharp edges that cost real time when missed; each has a one-line workaround once you know the cause.
 
    **(a) `pull_request:` defaults exclude `ready_for_review`.** Default activity types are `[opened, synchronize, reopened]` only. A draft flipped to ready does NOT fire CI without explicit `types: [opened, synchronize, reopened, ready_for_review]` in the workflow's trigger. Fix-bot opens PRs as drafts; without this, every flip-to-ready leaves CI silent until a subsequent push fires `synchronize`. ([docs](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows))
 
-   **(b) `GITHUB_TOKEN` triggers no downstream workflows.** Per [GitHub's anti-recursion safety](https://docs.github.com/en/actions/using-workflows/triggering-a-workflow): "events triggered by the `GITHUB_TOKEN` will not create a new workflow run." Applies to ALL event types — `opened`, `synchronize`, `reopened`, `ready_for_review`. Affects every bot that opens PRs or pushes commits using the default Actions token (fix-bot, triage-bot, flake-watcher). Workarounds: user account close+reopen (bot's own close+reopen stays suppressed), `workflow_dispatch`/`repository_dispatch` (the documented escape hatches), or switch the bot to a GitHub App installation token / PAT (the permanent fix — tracked in #336).
+   **(b) `GITHUB_TOKEN` triggers no downstream workflows.** Per [GitHub's anti-recursion safety](https://docs.github.com/en/actions/using-workflows/triggering-a-workflow): "events triggered by the `GITHUB_TOKEN` will not create a new workflow run." Applies to ALL event types — `opened`, `synchronize`, `reopened`, `ready_for_review`. Affects every bot that opens PRs or pushes commits using the default Actions token (fix-bot, triage-bot, flake-watcher). Workarounds: user account close+reopen (bot's own close+reopen stays suppressed), `workflow_dispatch`/`repository_dispatch` (the documented escape hatches), or switch the bot to a GitHub App installation token / PAT (the permanent fix; no open issue tracks it — #336 was closed by an unrelated fix). Decided: maintainer, 2026-12-08 (#NNNN)
 
    **(c) Cancelled-run jobs show up alongside the current run in `gh pr checks`.** After a force-push, the older run gets cancelled by the concurrency rule (`cancel-in-progress`). Its `pack`-needing jobs (`smoke`, etc.) get marked `fail` because their `needs:` dependency was cancelled mid-flight — not because of a test failure. `gh pr checks <N>` lists both runs together with no separator. Aggregate scripts ("are all checks green?") will misclassify. Filter by `runId`:
    ```bash
@@ -375,9 +376,9 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
    - Single-run green CI alone is NOT acceptable evidence to merge a flake fix
    - When the hypothesis turns out wrong (recurrence within a week), reopen the issue with the recurrence evidence and the next hypothesis — don't silently re-attempt without acknowledging the prior failure
 
-36. **Check the model before iterating the prompt.** When an autonomous agent fails on what feels like a "smart enough" task — autocompact thrash, re-reading the same file, "I can't fit this" self-diagnoses — check what model it's running on BEFORE blaming the prompt or the architecture. The Claude Code CLI's default (`claude` without `--model`) is `claude-sonnet-4-6` with a 200K context window; long-context tasks need Opus 4.7's 1M window via the explicit `claude-opus-4-7[1m]` model ID (the bare `opus` alias resolves to 4.6, still 200K).
+36. **Check the model before iterating the prompt.** When an autonomous agent fails on what feels like a "smart enough" task — autocompact thrash, re-reading the same file, "I can't fit this" self-diagnoses — check what model it's running on BEFORE blaming the prompt or the architecture. Bots pass the model explicitly: `DEFAULT_MODEL` (`claude-opus-5-5`) and `LIGHT_MODEL` (`claude-sonnet-5-5`) in `bots/_lib/claude.ts`, both with a 1M context window. (In May 2026 the CLI's default was Sonnet 4.6 with 200K, and long-context bots needed `claude-opus-4-7[1m]`.) Decided: maintainer, 2026-12-08 (#NNNN)
 
-   **How to apply:** when a bot fails, the first diagnostic question is "what's in the `system.init` event's `model` field of the transcript?" If it's not the model you expect, that's the bug — fix it via `--model` before touching anything else. Per-bot model override is a one-line change in `bots/_lib/claude.ts`; the default is Opus 4.7 [1m] for all bots per [`design-bots.md`](../../bots/README.md).
+   **How to apply:** when a bot fails, the first diagnostic question is "what's in the `system.init` event's `model` field of the transcript?" If it's not the model you expect, that's the bug — fix it via `--model` before touching anything else. Per-bot model override is a one-line change in `bots/_lib/claude.ts`; the default is `DEFAULT_MODEL` for all bots per [`design-bots.md`](../../bots/README.md).
 
    **Why:** the mutation-watcher and fix-bot iterations from May 2026 spent meaningful time refactoring prompts (parse-in-prompt → parse-in-TS, source pre-loading, prompt-rewrite for variable body shapes) when the load-bearing constraint was Sonnet 4.6's 200K window. Once Opus 4.7 [1m] landed (PR #314), the autocompact failures stopped — and the pre-load infrastructure we'd built to work around the 200K window became unnecessary, so we reverted it (PR #318). Net: ~150 LOC of speculative work, plus ~3 hours of debugging, that all evaporated when we flipped the model flag.
 
@@ -421,16 +422,16 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
    **Pairs with rule 27 (label assertion provenance):** un-graded confidence and un-labeled assertions are the same failure mode — claims without grounding. Rule 27 makes you cite the source ("verified against X"); rule 39 makes you cite the alternatives walked. Together: a recommendation reads as "I chose A over B, C because [failure modes]; A is grounded in [source]."
 
-40. **Route bot tasks by task shape, not by `bug`/`enhancement` label.** `[local]` Fix-bot handles **one-shot atomic tasks** — no sequencing, no design doc, single PR. Feature-bot handles **sequenced cuts of a designed feature** — depends on prior cuts, follows `design-{feature}.md`, lives under a tracking issue with a `**Feature**:` front-matter field on the sub-issue.
+40. **Route bot tasks by task shape, not by `bug`/`enhancement` label.** `[local]` Fix-bot handles **one-shot atomic tasks** — no sequencing, no design doc, single PR. Feature-bot handles **sequenced cuts of a designed feature** — depends on prior cuts, follows `design-{feature}.md`, comes from the feature's planner issue (or a legacy tracking issue) with a `**Feature**:` front-matter field on the cut issue. Decided: maintainer, 2026-12-08 (#NNNN)
 
    The labels (`bug + ready-for-agent` vs `enhancement + ready-for-agent`) are a forwarding mechanism, not the load-bearing axis. The load-bearing axis is task shape:
    - **One-shot** (refactor, hygiene, SOLID/DRY violation, rule-15 extraction trigger, missing-test backfill, small enhancement without design doc) → `bug + ready-for-agent` → fix-bot
-   - **Cut of designed feature** (references a `design-{feature}.md`, depends on other cuts, part of a tracking issue) → `enhancement + ready-for-agent` → feature-bot
+   - **Cut of designed feature** (references a `design-{feature}.md`, depends on other cuts, filed from a planner issue) → `enhancement + ready-for-agent` → feature-bot
 
    **Why:** SOLID/DRY violations, missing tests per rule 4, format violations per rule 30 are "bugs" in the rule-contract sense even though they read like enhancements. The codebase being out of compliance with a team-preferences rule IS the bug; the fix is restoring compliance. Fix-bot's TDD-first contract still applies — the "failing test" pins a structural contract (e.g., "exactly one `lookupManifest` definition exists" + "the three route files import from it") instead of a behavior contract.
 
    **How to apply:**
-   - When triaging a new `ready-for-agent` issue, ask: "is this a cut of a designed feature, or one-shot?" One-shot → `bug` label. Cut → `enhancement` label + must reference a design doc via `**Feature**:` front-matter, and must live under a tracking issue.
+   - When triaging a new `ready-for-agent` issue, ask: "is this a cut of a designed feature, or one-shot?" One-shot → `bug` label. Cut → `enhancement` label + must reference a design doc via `**Feature**:` front-matter; if the feature has a planner issue, add the work to its `## Suggested plan` instead of filing a cut directly.
    - When relabeling an issue between the two queues, the relabel itself is the routing decision — don't implement directly to bypass the question.
    - Mistakes are correctable: relabel, the cron picks up the new queue next run.
 
@@ -454,7 +455,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
 42. **On a bot-authored PR, prefer an additive commit on top over amending/rebasing the bot's commits.** When the maintainer asks for a change to a bot's PR (prune a test, fix a residue, tweak a comment), default to a new commit on top of the bot's untouched commits — NOT an interactive-rebase-and-amend of the bot's history. Additive leaves the bot's commits byte-identical, needs no force-push (a plain `git push` works, and the maintainer's account identity fires the `synchronize` CI event normally per rule 34b), and keeps the bot's transcript-referenced SHAs valid.
 
-   **When amend/rebase IS warranted:** only when the change must live INSIDE one of the bot's commits for the TDD contract to hold — e.g. editing the failing-test commit so commit-1-fails-in-isolation still holds. That's the review-prs skill's three-gate destructive workflow. It's the exception, not the default.
+   **When amend/rebase IS warranted:** only when the change must live INSIDE one of the bot's commits for the TDD contract to hold — e.g. editing the failing-test commit of fix-bot's two-commit PRs so commit-1-fails-in-isolation still holds. Decided: maintainer, 2026-12-08 (#NNNN) That's the review-prs skill's three-gate destructive workflow. It's the exception, not the default.
 
    **The skill over-indexed on the destructive path.** review-prs documents an elaborate three-confirmation force-push-to-bot-branch workflow for pruning. That ceremony is correct for amending the bot's commits, but most maintainer-requested tweaks don't need it — an additive commit sidesteps the destructive-rebase concern entirely. Reach for the lighter tool first.
 
@@ -483,7 +484,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
    **How to apply:**
    - Before describing a fix, name the `file:line` it changes and confirm you've read that span in this session. If you can't, the proposal is a hypothesis — say so, then read.
-   - **State the diff, not the direction.** "Fix the classification bug" is unfalsifiable and hides unread code; "add `detectTransientAuthError` in `claude.ts`, wire it into the `!aResult.success` guard at `index.ts:438`" is checkable — and only becomes sayable *after* reading.
+   - **State the diff, not the direction.** "Fix the classification bug" is unfalsifiable and hides unread code; "add `detectTransientAuthError` in `claude.ts`, wire it into the `!aResult.success` guard in `index.ts`" (with the line you read) is checkable — and only becomes sayable *after* reading.
    - **Check the proposal against evidence you already gathered.** If you just cited research, does your fix contradict it? (Quoting "blanket retry mostly re-burns budget" and then proposing a 5× retry is the failure mode.)
    - **Find the control group before theorizing about a cause.** For any "X causes the failures" claim, ask whether the *successes* also have X. If they do, X isn't the cause.
    - **Prefer widening a proven path over adding a parallel one.** Once you've read the surrounding code you can usually see the existing mechanism for the same category of problem; reusing it beats inventing a sibling (and avoids rule 37's stacked-fix trap).
@@ -496,4 +497,4 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
 47. **A new check isn't done until a deliberate violation makes it fail.** When adding a gate (CI job, validator, lint rule, a11y check, test project), commit a deliberate violation locally, confirm the gate fails on it *for the reason intended*, then remove it. A gate that has never failed is an assumption, not a gate.
 
-   **Why:** on 2026-10-04, ADR-0016 said Storybook a11y violations hard-block CI. They didn't: `@storybook/addon-a11y` only *reports* by default (`a11y.test` must be `'error'`); a story with a missing `alt` passed. The dark-mode story project's first run then failed 8 stories for an environment reason — the page background lived in `App.vue`, which Storybook never loads — which a light-only gate could never have shown. Each gap was found only by a deliberate violation (a throwing story, a missing alt, a forced white page in `.dark`). Pairs with rule 31 (the gate is the failing spec) and rule 43 (verify behaviour, don't assume it).
+   **Why:** on 2026-10-04, ADR-0016 said Storybook a11y violations hard-block CI. They didn't: `@storybook/addon-a11y` only *reports* by default (`a11y.test` must be `'error'`, now set in `.storybook/preview.ts`); a story with a missing `alt` passed. The dark-mode story project's first run then failed 8 stories for an environment reason — the page background lived in `App.vue`, which Storybook never loads — which a light-only gate could never have shown. Each gap was found only by a deliberate violation (a throwing story, a missing alt, a forced white page in `.dark`). Pairs with rule 31 (the gate is the failing spec) and rule 43 (verify behaviour, don't assume it).
