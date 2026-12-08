@@ -298,4 +298,20 @@ describe('broken-links: schemes and relative links', () => {
     expect(issues[0].subject).toBe('missing')
     expect(issues[0].message).toContain('/blog/missing')
   })
+
+  it('treats a relative link into the assets folder as an asset path', async () => {
+    const site = buildSite({ home: '/', 'blog/post': '/blog/post' })
+    const postItem: SavedItem = { kind: 'page', name: 'blog/post', itemPath: 'pages/blog/post/page.json' }
+    expect(await run(site, postItem, `<img src="../assets/hero-ab12cd34.jpg">`)).toEqual([])
+  })
+
+  it('ignores whitespace around a link, as browsers do', async () => {
+    const site = buildSite({ home: '/', about: '/about' })
+    expect(await run(site, item, `<a href=" sms:+1234 ">s</a> <a href=" /about ">a</a>`)).toEqual([])
+  })
+
+  it('matches a relative link to a route with non-ASCII characters', async () => {
+    const site = buildSite({ home: '/', café: '/café' })
+    expect(await run(site, item, `<a href="café">c</a>`)).toEqual([])
+  })
 })

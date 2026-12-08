@@ -104,7 +104,8 @@ function extractInternalRefs(html: string): readonly string[] {
     for (const sel of selectors) {
       for (const el of dom.window.document.querySelectorAll(sel)) {
         const attr = el.hasAttribute('href') ? 'href' : 'src'
-        const value = el.getAttribute(attr)
+        // Browsers ignore whitespace around a URL.
+        const value = el.getAttribute(attr)?.trim()
         if (!value) continue
         if (isInternal(value)) out.push(value)
       }
@@ -144,6 +145,8 @@ function checkRef(ref: string, getPageRoute: () => string, getRoutes: () => Read
 
   // Exact match against a known route. Relative links resolve against the page's own route.
   const target = normalizeRoute(cleanRef.startsWith('/') ? cleanRef : resolveAgainst(cleanRef, getPageRoute()))
+  // A relative link can land in the assets folder (`../../assets/x.jpg`).
+  if (target.startsWith('/assets/')) return MISSING_ASSET_URLS.has(target) ? 'asset does not exist' : null
   if (routes.has(target)) return null
 
   // Dynamic-route patterns like `/blog/:slug` — accept any path that matches
@@ -165,7 +168,8 @@ function routeOf(site: Site, item: SavedItem): string {
 /** Resolve `ref` the way a browser would on a page served at `pageRoute`. */
 function resolveAgainst(ref: string, pageRoute: string): string {
   try {
-    return new URL(ref, `http://site${normalizeRoute(pageRoute)}`).pathname
+    // `pathname` is percent-encoded; routes are stored as written.
+    return decodeURI(new URL(ref, `http://site${normalizeRoute(pageRoute)}`).pathname)
   } catch {
     return ref
   }
