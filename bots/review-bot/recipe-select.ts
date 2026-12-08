@@ -20,7 +20,13 @@
  */
 import type { Candidate, CandidateType } from './candidates.js'
 
-export type RecipeName = 'tdd-first' | 'coverage-shape' | 'mechanical-cleanup'
+/**
+ * Every recipe review-bot can run. A `stuck` skip entry records this list;
+ * once a recipe it doesn't list ships, the entry is cleared
+ * (design-code-review.md S3).
+ */
+export const RECIPE_NAMES = ['tdd-first', 'coverage-shape', 'mechanical-cleanup'] as const
+export type RecipeName = (typeof RECIPE_NAMES)[number]
 
 export type RecipeInput = Pick<Candidate, 'type' | 'summary' | 'suggested_action'>
 

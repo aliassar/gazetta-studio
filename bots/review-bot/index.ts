@@ -56,11 +56,12 @@ import { type Candidate, extractCandidatesFence, parseCandidatesFence, rankCandi
 import { collectBotPRsByArea, collectGitTouches, parsePickerOutput } from './phase0-collect.js'
 import { fingerprintToBranch, pastPROutcome } from './past-pr.js'
 import { checkDeletionOnly } from './deletion-gate.js'
-import { type RecipeName, selectRecipe } from './recipe-select.js'
+import { RECIPE_NAMES, type RecipeName, selectRecipe } from './recipe-select.js'
 import { appendReviewerLog } from './reviewer-log.js'
 import {
   type Fingerprint,
   isSkipped,
+  liveSkipList,
   readSkipList,
   recordSkipListEntry,
   type SkipList,
@@ -86,7 +87,7 @@ async function main(): Promise<void> {
 
   printNotice(`review-bot starting (run ${runId}; MAX_ATTEMPTS=${MAX_ATTEMPTS}${dryRun ? '; DRY_RUN' : ''})`)
 
-  const skipList = readSkipList(SKIPLIST_PATH)
+  const skipList = liveSkipList(readSkipList(SKIPLIST_PATH), { now: Date.now(), recipes: RECIPE_NAMES })
   printNotice(`Skip-list: ${skipList.entries.length} entries, ${skipList.rules.length} rules.`)
 
   // Phase 0 — area pick
@@ -350,6 +351,7 @@ export async function openSkipListPR(
     reason: opts.reason,
     reasonNote: opts.reasonNote,
     ...(opts.refPR !== undefined ? { refPR: opts.refPR } : {}),
+    ...(opts.reason === 'stuck' ? { recipes: [...RECIPE_NAMES] } : {}),
   })
   writeSkipList(skipListPath, updated)
   printNotice(`Recorded skip-list entry for ${fingerprint.type}/${fingerprint.area} (${opts.reason})`)

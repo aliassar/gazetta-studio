@@ -60,6 +60,8 @@ export interface SkipEntry {
   addedBy: 'bot' | 'maintainer'
   /** PR number that originated the decision (when addedBy=bot). */
   refPR?: number
+  /** For reason `stuck`: the recipes review-bot had when the entry was added. */
+  recipes?: string[]
 }
 
 interface SkipRule {
@@ -98,6 +100,31 @@ export function readSkipList(path: string): SkipList {
     version: 1,
     entries: raw.entries ?? [],
     rules: raw.rules ?? [],
+  }
+}
+
+/** Skip entries and rules expire this long after `addedAt` (design-code-review.md S3). */
+export const SKIP_MAX_AGE_DAYS = 60
+
+/** The recipes before entries recorded them: a `stuck` entry without `recipes` had these. */
+const RECIPES_BEFORE_RECORDING = ['tdd-first', 'coverage-shape', 'mechanical-cleanup']
+
+/**
+ * The skip list as it applies now: entries and rules older than
+ * `SKIP_MAX_AGE_DAYS` drop out, and so does a `stuck` entry once a recipe
+ * it doesn't list has shipped. Renewing a skip means recording it again
+ * (or the maintainer updating `addedAt`); the next write drops what expired.
+ */
+export function liveSkipList(list: SkipList, opts: { now: number; recipes: readonly string[] }): SkipList {
+  const fresh = (addedAt: string) => opts.now - new Date(addedAt).getTime() <= SKIP_MAX_AGE_DAYS * 86_400_000
+  const recipesKnown = (entry: SkipEntry) => {
+    const had = entry.recipes ?? RECIPES_BEFORE_RECORDING
+    return opts.recipes.every(r => had.includes(r))
+  }
+  return {
+    ...list,
+    entries: list.entries.filter(e => fresh(e.addedAt) && (e.reason !== 'stuck' || recipesKnown(e))),
+    rules: list.rules.filter(r => fresh(r.addedAt)),
   }
 }
 
