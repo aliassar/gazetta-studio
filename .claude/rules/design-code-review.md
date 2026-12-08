@@ -334,11 +334,19 @@ Decided: maintainer, 2026-12-08 (#1991)
 | Rejected | Why |
 |---|---|
 | Each simplify PR also adds a test pinning today's behaviour | More test churn and larger PRs |
-| No new recipe; leave KISS/YAGNI to the review angles | Review angles judge diffs someone else wrote; nothing proposes the refactors |
+| No new recipe; leave KISS/YAGNI to the review angles | Review angles only judge diffs; audit-area's refactor candidates go stuck because no recipe fits them |
 
-**S2 — What the simplify lens looks for.** audit-area's simplify lens flags three things: options, parameters or interfaces with one caller or none; pass-through wrappers that only forward a call; and near-duplicates of an existing helper, applying team rule 15 both ways (extract shared code at 3+ callers, inline an abstraction with fewer).
+**S2 — What the simplify recipe looks for.** Three things: options, parameters or interfaces with one caller or none; pass-through wrappers that only forward a call; and near-duplicates of an existing helper, applying team rule 15 both ways (extract shared code at 3+ callers, inline an abstraction with fewer).
 
 Decided: maintainer, 2026-12-08 (#1991)
+
+The inline and one-caller-interface checks skip what team rule 18 asks for: separated concerns, capability interfaces and dependency-injection seams. They apply to helper functions and pass-through code only.
+
+Decided: maintainer, 2026-12-08 (#1991)
+
+| Rejected | Why |
+|---|---|
+| Keep S2 as written | The recipe would propose inlining rule-18 structure (such as `BinaryStorage` or `_atomic-write.ts`), and the closed PRs would trip the S4 brake |
 
 | Rejected | Why |
 |---|---|
