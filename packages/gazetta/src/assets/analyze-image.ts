@@ -110,7 +110,7 @@ export const animatedImageAnalyzer: UploadAnalyzer = {
     }
 
     // Path is content-addressed alongside the source asset:
-    // {name}-{hash}[.{locale}]-poster.png, named like the variant ladder.
+    // {name}-{hash}[.{locale}][.{theme}]-poster.png, named like the variant ladder.
     const posterPath = assetPosterPath(input.assetName, input.hash, input.selector)
 
     return {

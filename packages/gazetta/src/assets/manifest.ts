@@ -78,8 +78,9 @@ export function assetVariantBytesPath(
  * Where an animated image's first-frame poster lives, named like a
  * variant of the same bytes:
  *
- * Default poster:  `{name}-{hash}-poster.png`
- * Locale poster:   `{name}-{hash}.{locale}-poster.png`
+ * Default poster:   `{name}-{hash}-poster.png`
+ * Override poster:  `{name}-{hash}[.{locale}][.{theme}]-poster.png`
+ *                   (`.fr-poster.png`, `.dark-poster.png`, `.fr.dark-poster.png`)
  */
 export function assetPosterPath(assetName: string, hash: string, selector?: Selector | null): string {
   return `${assetName}-${hash}${selectorSuffix(selector ?? null)}-poster.png`

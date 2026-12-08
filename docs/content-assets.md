@@ -84,10 +84,10 @@ falls back through `(active locale, active theme) → (active locale,
 default theme) → (default locale, …)` so French pages get the French
 bytes and English pages get the default.
 
-An animated GIF added as a language version is animated in that
-language only: it gets its own first-frame poster
-(`hero-{hash}.fr-poster.png`) and no smaller versions, as an animated
-upload does. Removing the override removes its poster too.
+When an animated image gets a language version, that version gets its
+own first-frame poster (`hero-{hash}.fr-poster.png`) and no smaller
+versions, like an animated upload. Removing the override removes its
+poster too.
 
 ## The detail pane
 

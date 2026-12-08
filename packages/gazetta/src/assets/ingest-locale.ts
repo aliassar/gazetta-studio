@@ -28,11 +28,14 @@
  *
  * Compatibility rules per design-media.md:
  *   - Same kind as default (image override of image, etc.)
- *   - `animated`, `frames`, `duration` and `poster` describe the
- *     override's own bytes, like on the default manifest
+ *   - `animated` flag must match the default (design-media.md; not
+ *     enforced yet)
  *   - MIME may differ within the kind category (jpeg default + webp
  *     override is allowed; image → video is not)
  *   - Dimensions may differ (warning at upload time is a UX concern)
+ *
+ * `animated`, `frames`, `duration` and `poster` describe the override's
+ * own bytes, like on the default manifest.
  *
  * History recording mirrors `ingest.ts`: one revision per upload,
  * recorded BEFORE any writes so the recorder's first-time baseline

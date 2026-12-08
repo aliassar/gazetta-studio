@@ -465,8 +465,19 @@ describe('animated language versions', () => {
     return out.pic!
   }
 
+  async function seedAnimatedDefault() {
+    return ingestAsset({
+      storage: createFilesystemProvider(testDir),
+      assetsRoot: 'assets',
+      bytes: streamOf(new Uint8Array(ANIMATED_GIF_BYTES)),
+      requestedName: 'hero',
+      alt: null,
+      uploadedBy: '',
+    })
+  }
+
   it('uploading an animated GIF as the French version resolves as animated with a poster', async () => {
-    await seedDefaultAsset('hero')
+    const def = await seedAnimatedDefault()
     const result = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
 
     const poster = `hero-${result.manifest.hash}.fr-poster.png`
@@ -480,10 +491,24 @@ describe('animated language versions', () => {
     expect(french.duration).toBe(200)
     expect(french.poster).toBe(`/assets/${poster}`)
 
-    // The default stays a still.
+    // English keeps the default's own poster.
     const english = await resolveHero()
-    expect(english.animated).toBe(false)
-    expect(english.poster).toBeNull()
+    expect(english.animated).toBe(true)
+    expect(english.poster).toBe(`/assets/hero-${def.manifest.hash}-poster.png`)
+  })
+
+  it("removing the French version leaves the default's poster in place", async () => {
+    const storage = createFilesystemProvider(testDir)
+    const def = await seedAnimatedDefault()
+    const defaultPoster = `hero-${def.manifest.hash}-poster.png`
+    const result = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+    // Same bytes, so same hash: the two posters differ only by the selector suffix.
+    expect(result.manifest.poster).toBe(`hero-${def.manifest.hash}.fr-poster.png`)
+
+    await removeOverride({ storage, assetsRoot: 'assets', siteDir: '', assetName: 'hero', selector: fr() })
+
+    expect(existsSync(join(testDir, `assets/${defaultPoster}`))).toBe(true)
+    expect((await resolveHero('fr')).poster).toBe(`/assets/${defaultPoster}`)
   })
 
   it('records the French poster in the upload revision', async () => {
@@ -509,7 +534,9 @@ describe('animated language versions', () => {
 
   it('uploading a still over an animated French version drops the animation fields', async () => {
     await seedDefaultAsset('hero')
-    await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+    const animated = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+    expect(animated.manifest.animated).toBe(true)
+    expect(animated.manifest.poster).toBeTruthy()
     await uploadFr(new Uint8Array(await png(24, 24)))
 
     const written = JSON.parse(await readFile(frPath(), 'utf-8'))
@@ -526,6 +553,7 @@ describe('animated language versions', () => {
     await seedDefaultAsset('hero')
     await writeFile(frPath(), JSON.stringify({ version: 1, name: 'hero', alt: 'Chargement' }))
     const result = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+    expect(existsSync(join(testDir, `assets/${result.manifest.poster}`))).toBe(true)
 
     await removeOverride({ storage, assetsRoot: 'assets', siteDir: '', assetName: 'hero', selector: fr() })
 

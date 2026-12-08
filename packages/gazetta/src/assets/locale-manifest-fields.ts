@@ -8,7 +8,11 @@
  * replacing it, so neither erases the other's fields (design-media.md M4).
  */
 
-/** Fields that describe an override's own bytes. Present together or not at all. */
+/**
+ * Fields that describe an override's own bytes. Present together or not
+ * at all, except the animation fields (`animated`, `frames`, `duration`,
+ * `poster`), which exist only when the override's bytes are animated.
+ */
 export const LOCALE_BYTE_FIELDS = [
   'hash',
   'size',
