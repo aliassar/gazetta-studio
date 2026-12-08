@@ -30,7 +30,7 @@
  *     focused on internal integrity.
  */
 import { JSDOM } from 'jsdom'
-import type { Issue, Validator, ValidatorInput } from '../types.js'
+import type { Issue, SavedItem, Validator, ValidatorInput } from '../types.js'
 import type { Site } from '../../site-loader.js'
 import { MISSING_ASSET_URLS } from '../../assets/resolve.js'
 
@@ -63,8 +63,10 @@ export const brokenLinks: Validator = {
       const html = await renderedOutput.htmlFor(item)
       if (!html) continue
       const refs = extractInternalRefs(html)
+      let pageRoute: string | undefined
+      const getPageRoute = () => (pageRoute ??= routeOf(site, item))
       for (const ref of refs) {
-        const reason = checkRef(ref, () => (routes ??= collectRoutes(site)))
+        const reason = checkRef(ref, getPageRoute, () => (routes ??= collectRoutes(site)))
         if (reason) {
           issues.push({
             validator: 'broken-links',
@@ -116,10 +118,8 @@ function extractInternalRefs(html: string): readonly string[] {
 function isInternal(value: string): boolean {
   // Anchor-only.
   if (value.startsWith('#')) return false
-  // Pseudo-protocols.
-  if (/^(?:mailto|tel|javascript|data):/i.test(value)) return false
-  // Absolute URL with scheme — external by definition.
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return false
+  // Any URI scheme (`https://`, `mailto:`, `sms:`, `geo:`, …) — external.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return false
   // Protocol-relative URL — external.
   if (value.startsWith('//')) return false
   return true
@@ -129,7 +129,7 @@ function isInternal(value: string): boolean {
  * Check one internal reference against the site. Returns null when valid,
  * a human-readable reason when broken.
  */
-function checkRef(ref: string, getRoutes: () => ReadonlySet<string>): string | null {
+function checkRef(ref: string, getPageRoute: () => string, getRoutes: () => ReadonlySet<string>): string | null {
   // Strip query + hash before matching.
   const cleanRef = ref.split('?')[0].split('#')[0]
   if (!cleanRef) return null // pure ?query or #hash — can't validate
@@ -142,8 +142,8 @@ function checkRef(ref: string, getRoutes: () => ReadonlySet<string>): string | n
 
   const routes = getRoutes()
 
-  // Exact match against a known route.
-  const target = normalizeRoute(cleanRef)
+  // Exact match against a known route. Relative links resolve against the page's own route.
+  const target = normalizeRoute(cleanRef.startsWith('/') ? cleanRef : resolveAgainst(cleanRef, getPageRoute()))
   if (routes.has(target)) return null
 
   // Dynamic-route patterns like `/blog/:slug` — accept any path that matches
@@ -152,7 +152,23 @@ function checkRef(ref: string, getRoutes: () => ReadonlySet<string>): string | n
     if (matchesDynamicRoute(target, route)) return null
   }
 
-  return `link does not match any page route or asset path`
+  const resolvedNote = target === normalizeRoute(cleanRef) ? '' : ` (resolves to ${target})`
+  return `link${resolvedNote} does not match any page route or asset path`
+}
+
+/** The page's route, in its requested locale when that variant has one. */
+function routeOf(site: Site, item: SavedItem): string {
+  const variant = item.locale ? site.pageLocales.get(item.name)?.locales.get(item.locale) : undefined
+  return variant?.route ?? site.pages.get(item.name)?.route ?? '/'
+}
+
+/** Resolve `ref` the way a browser would on a page served at `pageRoute`. */
+function resolveAgainst(ref: string, pageRoute: string): string {
+  try {
+    return new URL(ref, `http://site${normalizeRoute(pageRoute)}`).pathname
+  } catch {
+    return ref
+  }
 }
 
 /** Every page route, locale variants included, normalized for lookup. */
