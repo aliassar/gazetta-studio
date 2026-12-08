@@ -42,17 +42,26 @@ export interface BuildAssetUrlInput {
    * = default-bytes URL.
    */
   selector?: Selector | null
+  /**
+   * Optional stored file (relative to the assets root) to point at instead
+   * of the bytes, such as an animated image's poster. When set, the URL is
+   * `{ASSETS_URL_PREFIX}/{path}` and `name`/`hash`/`selector`/`ext` don't
+   * shape it.
+   */
+  path?: string
 }
 
 /**
  * Construct the public URL for an internal asset. Path pattern is
- * `{ASSETS_URL_PREFIX}/{name}-{hash}[.{locale}][.{theme}].{ext}`, optionally
- * prefixed with `siteUrl`.
+ * `{ASSETS_URL_PREFIX}/{name}-{hash}[.{locale}][.{theme}].{ext}` (or
+ * `{ASSETS_URL_PREFIX}/{path}` for a stored file such as a poster),
+ * optionally prefixed with `siteUrl`.
  *
  * Normalizes trailing slashes — `siteUrl: "https://cdn.example.com/"` and
  * `siteUrl: "https://cdn.example.com"` both produce the same URL.
  */
 export function buildAssetUrl(input: BuildAssetUrlInput): string {
+  if (input.path !== undefined) return buildVariantUrl(input.path, input.siteUrl)
   const suffix = selectorSuffix(input.selector ?? null)
   const path = `${ASSETS_URL_PREFIX}/${input.name}-${input.hash}${suffix}.${input.ext}`
   if (!input.siteUrl) return path
@@ -63,9 +72,9 @@ export function buildAssetUrl(input: BuildAssetUrlInput): string {
 }
 
 /**
- * Construct the public URL for a variant whose filename is already
- * known (from the manifest's `variants[].path`). The filename is
- * already hash-encoded and width-suffixed at ingest time, so this
+ * Construct the public URL for a variant (or a poster) whose filename is
+ * already known (from the manifest's `variants[].path` or `poster`). The
+ * filename is already hash-encoded at ingest time, so this
  * helper is just a prefix composer — keeps siteUrl normalization in
  * one place.
  */

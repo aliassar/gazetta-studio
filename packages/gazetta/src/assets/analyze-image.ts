@@ -21,6 +21,7 @@
  */
 import sharp from 'sharp'
 import type { AnalyzerInput, AnalysisResult, UploadAnalyzer } from './analyze.js'
+import { assetPosterPath } from './manifest.js'
 
 const ANIMATED_MIMES = new Set([
   'image/gif',
@@ -109,10 +110,8 @@ export const animatedImageAnalyzer: UploadAnalyzer = {
     }
 
     // Path is content-addressed alongside the source asset:
-    // {name}-{hash}-poster.png. Same-pattern as the variant ladder so
-    // delete/rename/path-enumeration logic finds them via filename
-    // glob without special-casing.
-    const posterPath = `${input.assetName}-${input.hash}-poster.png`
+    // {name}-{hash}[.{locale}]-poster.png, named like the variant ladder.
+    const posterPath = assetPosterPath(input.assetName, input.hash, input.selector)
 
     return {
       manifestPatch: {

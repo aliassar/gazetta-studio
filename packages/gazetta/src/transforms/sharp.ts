@@ -47,6 +47,7 @@ export function createSharpAdapter(_opts: SharpAdapterOptions = {}): TransformAd
         hash: input.hash,
         ext: input.ext,
         selector: input.selector,
+        path: input.path,
       })
     },
 

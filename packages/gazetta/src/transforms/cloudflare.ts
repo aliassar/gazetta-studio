@@ -120,6 +120,7 @@ function absoluteOriginUrl(input: AssetUrlInput): string {
     ext: input.ext,
     siteUrl: input.siteUrl,
     selector: input.selector,
+    path: input.path,
   })
 }
 

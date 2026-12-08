@@ -202,8 +202,15 @@ interface AssetUrlInput {
   variants: readonly { width: number; path: string; size: number }[]
   width: number | null
   height: number | null
+  path?: string                  // set for a file stored with the bytes, such as a poster
 }
 ```
+
+`primaryUrl` also builds the URL of an animated image's first-frame
+poster. For that call `path` is the poster's file relative to the
+assets root (`hero-a3b2c1d4-poster.png`) and `ext` is its extension
+(`png`); `name`, `hash` and `selector` are still those of the image it
+was taken from. Build the URL from `path` when it's set.
 
 `TransformAdapter`, `AssetUrlInput` and `CachePolicy` are exported
 from `gazetta` as types.

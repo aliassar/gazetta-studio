@@ -4,6 +4,7 @@
  *   - ingestLocaleBytes writes a locale-bytes override (manifest + bytes + variants)
  *   - removeOverride deletes a single override slice cleanly
  *   - delete cascades through overrides (extra paths picked up by enumeration)
+ *   - an animated language version keeps its animation fields and poster
  *
  * The full happy-path of default-only ingest is in assets-ingest.test.ts;
  * here we only cover the locale-specific behavior.
@@ -19,11 +20,13 @@ import { ingestAsset } from '../src/assets/ingest.js'
 import { ingestLocaleBytes } from '../src/assets/ingest-locale.js'
 import { readManifest } from '../src/assets/manifest.js'
 import { removeOverride } from '../src/assets/remove-override.js'
+import { resolveAssetRefs } from '../src/assets/resolve.js'
 import { AssetManifestNotFoundError } from '../src/assets/errors.js'
 import { buildSelector } from '../src/schema/dimensions.js'
 import { createContentRoot } from '../src/content-root.js'
 import { createHistoryProvider } from '../src/history-provider.js'
 import { createFilesystemProvider } from '../src/providers/filesystem.js'
+import type { ResolvedLocales } from '../src/locale.js'
 import { tempDir } from './_helpers/temp.js'
 
 const testDir = tempDir('locale-bytes-test-' + Date.now())
@@ -413,5 +416,120 @@ describe('language versions keep their metadata', () => {
     await removeOverride({ storage, assetsRoot: 'assets', siteDir: '', assetName: 'hero', selector: fr() })
 
     expect(existsSync(frPath())).toBe(false)
+  })
+})
+
+describe('animated language versions', () => {
+  // Hand-crafted 2-frame animated GIF, 1×1 pixels, 100ms per frame (same
+  // bytes as assets-ingest.test.ts).
+  const ANIMATED_GIF_BYTES = Buffer.from(
+    'GIF89a' +
+      '\x01\x00\x01\x00' +
+      '\x80\x00\x00' +
+      '\x00\x00\x00\xff\x00\x00' +
+      '\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00' +
+      '\x21\xf9\x04\x00\x0a\x00\x00\x00' +
+      '\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00' +
+      '\x02\x02\x44\x01\x00' +
+      '\x21\xf9\x04\x00\x0a\x00\x00\x00' +
+      '\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00' +
+      '\x02\x02\x4c\x01\x00' +
+      '\x3b',
+    'binary',
+  )
+  const locales: ResolvedLocales = {
+    supported: ['en', 'fr'],
+    default: 'en',
+    defaultPrefix: false,
+    detection: false,
+    fallbacks: {},
+  }
+  const fr = () => buildSelector({ locale: 'fr' })!
+  const frPath = () => join(testDir, 'assets/hero.asset.fr.json')
+
+  async function uploadFr(bytes: Uint8Array) {
+    return ingestLocaleBytes({
+      storage: createFilesystemProvider(testDir),
+      assetsRoot: 'assets',
+      assetName: 'hero',
+      selector: fr(),
+      bytes: streamOf(bytes),
+    })
+  }
+
+  async function resolveHero(locale?: string) {
+    const out = (await resolveAssetRefs(
+      { pic: { _asset: 'hero' } },
+      { storage: createFilesystemProvider(testDir), assetsRoot: 'assets', locale, locales },
+    )) as Record<string, { url: string; animated: boolean; duration: number | null; poster: string | null }>
+    return out.pic!
+  }
+
+  it('uploading an animated GIF as the French version resolves as animated with a poster', async () => {
+    await seedDefaultAsset('hero')
+    const result = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+
+    const poster = `hero-${result.manifest.hash}.fr-poster.png`
+    expect(result.manifest).toMatchObject({ animated: true, frames: 2, duration: 200, poster, variants: [] })
+    expect(JSON.parse(await readFile(frPath(), 'utf-8'))).toMatchObject({ animated: true, poster })
+    expect(existsSync(join(testDir, `assets/${poster}`))).toBe(true)
+
+    const french = await resolveHero('fr')
+    expect(french.url).toBe(`/assets/hero-${result.manifest.hash}.fr.gif`)
+    expect(french.animated).toBe(true)
+    expect(french.duration).toBe(200)
+    expect(french.poster).toBe(`/assets/${poster}`)
+
+    // The default stays a still.
+    const english = await resolveHero()
+    expect(english.animated).toBe(false)
+    expect(english.poster).toBeNull()
+  })
+
+  it('records the French poster in the upload revision', async () => {
+    const storage = createFilesystemProvider(testDir)
+    const history = createHistoryProvider({ storage })
+    const contentRoot = createContentRoot(storage)
+    await seedDefaultAsset('hero')
+
+    const result = await ingestLocaleBytes({
+      storage,
+      assetsRoot: 'assets',
+      assetName: 'hero',
+      selector: fr(),
+      bytes: streamOf(new Uint8Array(ANIMATED_GIF_BYTES)),
+      history,
+      contentRoot,
+    })
+
+    const list = await history.listRevisions()
+    const upload = await history.readRevision(list[0]!.id)
+    expect(Object.keys(upload.snapshot)).toContain(`assets/${result.manifest.poster}`)
+  })
+
+  it('uploading a still over an animated French version drops the animation fields', async () => {
+    await seedDefaultAsset('hero')
+    await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+    await uploadFr(new Uint8Array(await png(24, 24)))
+
+    const written = JSON.parse(await readFile(frPath(), 'utf-8'))
+    expect(written.mime).toBe('image/png')
+    expect(written).not.toHaveProperty('animated')
+    expect(written).not.toHaveProperty('frames')
+    expect(written).not.toHaveProperty('duration')
+    expect(written).not.toHaveProperty('poster')
+    expect((await resolveHero('fr')).animated).toBe(false)
+  })
+
+  it('removing animated French bytes deletes the poster and keeps only the metadata', async () => {
+    const storage = createFilesystemProvider(testDir)
+    await seedDefaultAsset('hero')
+    await writeFile(frPath(), JSON.stringify({ version: 1, name: 'hero', alt: 'Chargement' }))
+    const result = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+
+    await removeOverride({ storage, assetsRoot: 'assets', siteDir: '', assetName: 'hero', selector: fr() })
+
+    expect(existsSync(join(testDir, `assets/${result.manifest.poster}`))).toBe(false)
+    expect(JSON.parse(await readFile(frPath(), 'utf-8'))).toEqual({ version: 1, name: 'hero', alt: 'Chargement' })
   })
 })

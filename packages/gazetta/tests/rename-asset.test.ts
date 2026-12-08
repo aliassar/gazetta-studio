@@ -9,6 +9,7 @@
  *   - Refs across both pages and fragments rewritten
  *   - Asset-refs sidecars move from oldName to newName
  *   - History records ONE revision spanning the operation
+ *   - An animated asset's poster moves with it
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
@@ -16,6 +17,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { renameAsset } from '../src/assets/rename.js'
+import { resolveAssetRefs } from '../src/assets/resolve.js'
 import { ingestAsset } from '../src/assets/ingest.js'
 import { ingestLocaleBytes } from '../src/assets/ingest-locale.js'
 import { AssetManifestNotFoundError, AssetNameCollisionError, AssetStorageError } from '../src/assets/errors.js'
@@ -48,6 +50,41 @@ async function seedAsset(assetName: string) {
     storage,
     assetsRoot: 'assets',
     bytes: stream,
+    requestedName: assetName,
+    alt: null,
+    uploadedBy: '',
+  })
+}
+
+// Hand-crafted 2-frame animated GIF, 1×1 pixels, 100ms per frame (same
+// bytes as assets-ingest.test.ts).
+const ANIMATED_GIF_BYTES = Buffer.from(
+  'GIF89a' +
+    '\x01\x00\x01\x00' +
+    '\x80\x00\x00' +
+    '\x00\x00\x00\xff\x00\x00' +
+    '\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00' +
+    '\x21\xf9\x04\x00\x0a\x00\x00\x00' +
+    '\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00' +
+    '\x02\x02\x44\x01\x00' +
+    '\x21\xf9\x04\x00\x0a\x00\x00\x00' +
+    '\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00' +
+    '\x02\x02\x4c\x01\x00' +
+    '\x3b',
+  'binary',
+)
+
+async function seedAnimatedAsset(assetName: string) {
+  const storage = createFilesystemProvider(testDir)
+  return ingestAsset({
+    storage,
+    assetsRoot: 'assets',
+    bytes: new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(new Uint8Array(ANIMATED_GIF_BYTES))
+        ctrl.close()
+      },
+    }),
     requestedName: assetName,
     alt: null,
     uploadedBy: '',
@@ -263,6 +300,58 @@ describe('renameAsset', () => {
     const pageBlob = await history.readBlob(pageHash)
     const page = JSON.parse(new TextDecoder().decode(pageBlob))
     expect(page.content.hero._asset).toBe('banner')
+  })
+
+  it("moves an animated asset's poster to the new name and removes the old one", async () => {
+    const storage = createFilesystemProvider(testDir)
+    const old = await seedAnimatedAsset('spinner')
+    const oldPoster = old.manifest.poster
+    expect(oldPoster).toBe(`spinner-${old.manifest.hash}-poster.png`)
+
+    await renameAsset({
+      storage,
+      assetsRoot: 'assets',
+      siteDir: '',
+      oldName: 'spinner',
+      newName: 'loader',
+    })
+
+    const newPoster = `loader-${old.manifest.hash}-poster.png`
+    const newManifest = JSON.parse(await readFile(join(testDir, 'assets/loader.asset.json'), 'utf-8'))
+    expect(newManifest.poster).toBe(newPoster)
+    expect(newManifest.animated).toBe(true)
+    expect(newManifest.duration).toBe(200)
+    expect(existsSync(join(testDir, `assets/${newPoster}`))).toBe(true)
+    expect(existsSync(join(testDir, `assets/${oldPoster}`))).toBe(false)
+
+    const out = (await resolveAssetRefs({ pic: { _asset: 'loader' } }, { storage, assetsRoot: 'assets' })) as Record<
+      string,
+      { animated: boolean; poster: string | null }
+    >
+    expect(out.pic!.animated).toBe(true)
+    expect(out.pic!.poster).toBe(`/assets/${newPoster}`)
+  })
+
+  it("records the poster's move in the rename revision", async () => {
+    const storage = createFilesystemProvider(testDir)
+    const history = createHistoryProvider({ storage })
+    const contentRoot = createContentRoot(storage)
+    const old = await seedAnimatedAsset('spinner')
+
+    await renameAsset({
+      storage,
+      assetsRoot: 'assets',
+      siteDir: '',
+      oldName: 'spinner',
+      newName: 'loader',
+      history,
+      contentRoot,
+    })
+
+    const list = await history.listRevisions()
+    const head = await history.readRevision(list[0]!.id)
+    expect(Object.keys(head.snapshot)).toContain(`assets/loader-${old.manifest.hash}-poster.png`)
+    expect(Object.keys(head.snapshot)).not.toContain(`assets/${old.manifest.poster}`)
   })
 
   it('refuses (v1 limitation) when the asset has locale-bytes overrides', async () => {

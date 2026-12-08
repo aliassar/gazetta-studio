@@ -58,6 +58,11 @@ describe('sharpAdapter (operator-facing factory)', () => {
     )
   })
 
+  it("builds a poster's URL from its stored file", () => {
+    const poster = { ...baseInput, ext: 'png', variants: [], path: 'hero-a3b2c1d4.fr-poster.png' }
+    expect(adapter.primaryUrl(poster)).toBe('/assets/hero-a3b2c1d4.fr-poster.png')
+  })
+
   it('builds srcset from manifest variants', () => {
     expect(adapter.srcset(baseInput)).toBe('/assets/hero-a3b2c1d4-400w.jpg 400w, /assets/hero-a3b2c1d4-800w.jpg 800w')
   })
@@ -141,6 +146,13 @@ describe('cloudflareAdapter (operator-facing factory)', () => {
 
   it('returns null srcset when no ladder width fits', () => {
     expect(adapter.srcset({ ...inputWithSiteUrl, width: 100 })).toBeNull()
+  })
+
+  it("sends a poster's stored file through /cdn-cgi/image/", () => {
+    const poster = { ...inputWithSiteUrl, ext: 'png', variants: [], path: 'hero-a3b2c1d4-poster.png' }
+    expect(adapter.primaryUrl(poster)).toBe(
+      'https://cdn.example.com/cdn-cgi/image/format=auto/https://cdn.example.com/assets/hero-a3b2c1d4-poster.png',
+    )
   })
 
   it('selector suffix flows into the origin URL fetched by Cloudflare', () => {

@@ -4,6 +4,7 @@ import { resolveAssetRefs, type AssetResolveContext } from '../src/assets/resolv
 import { writeManifest } from '../src/assets/manifest.js'
 import { createFilesystemProvider } from '../src/providers/filesystem.js'
 import type { AssetManifest } from '../src/schema/types.js'
+import type { AssetUrlInput, TransformAdapter } from '../src/transforms/adapter.js'
 import { tempDir } from './_helpers/temp.js'
 
 /**
@@ -172,6 +173,36 @@ describe('embedded asset resolution (via walker)', () => {
     expect(resolved.animated).toBe(true)
     expect(resolved.duration).toBe(200)
     expect(resolved.poster).toBe('/assets/hero-a3b2c1d4-poster.png')
+  })
+
+  it("hands the adapter the poster's file in its own field, keeping hash the bytes' hash", async () => {
+    const seen: AssetUrlInput[] = []
+    // An adapter that relies on `hash` being the 8-character byte hash.
+    const strictAdapter: TransformAdapter = {
+      name: 'strict',
+      primaryUrl(input) {
+        if (!/^[0-9a-f]{8}$/.test(input.hash)) throw new Error(`not a byte hash: ${input.hash}`)
+        seen.push(input)
+        return `https://img.example.com/${input.path ?? `${input.name}-${input.hash}.${input.ext}`}`
+      },
+      srcset: () => null,
+      cachePolicy: () => ({ cacheControl: 'no-store' }),
+    }
+    const ctx: AssetResolveContext = { ...(await makeCtx()), transformAdapter: strictAdapter }
+    await seedManifest(
+      ctx,
+      sampleManifest({ mime: 'image/gif', animated: true, duration: 200, poster: 'hero-a3b2c1d4-poster.png' }),
+    )
+
+    const resolved = await resolveOne({ _asset: 'hero' }, ctx)
+    expect(resolved.url).toBe('https://img.example.com/hero-a3b2c1d4.gif')
+    expect(resolved.poster).toBe('https://img.example.com/hero-a3b2c1d4-poster.png')
+    expect(seen.find(input => input.path !== undefined)).toMatchObject({
+      name: 'hero',
+      hash: 'a3b2c1d4',
+      ext: 'png',
+      path: 'hero-a3b2c1d4-poster.png',
+    })
   })
 
   it('gives no poster when extraction failed on an animated asset', async () => {

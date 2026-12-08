@@ -84,6 +84,11 @@ falls back through `(active locale, active theme) → (active locale,
 default theme) → (default locale, …)` so French pages get the French
 bytes and English pages get the default.
 
+An animated GIF added as a language version is animated in that
+language only: it gets its own first-frame poster
+(`hero-{hash}.fr-poster.png`) and no smaller versions, as an animated
+upload does. Removing the override removes its poster too.
+
 ## The detail pane
 
 Click a card. The right pane shows:
@@ -320,9 +325,10 @@ Image → image (JPEG → PNG is fine), but image → PDF is rejected.
 
 ### Rename
 
-Like replace but the asset's identity stays the same — bytes and
-manifest move from `hero` to `banner`, every reference rewritten,
-old paths cleaned up. One history revision.
+Like replace but the asset's identity stays the same — bytes, smaller
+versions, an animated image's poster and the manifest move from `hero`
+to `banner`, every reference rewritten, old paths cleaned up. One
+history revision.
 
 **v1 limitation:** rename refuses on assets that have locale-bytes
 overrides. Remove the overrides first, then rename. (Override-aware
