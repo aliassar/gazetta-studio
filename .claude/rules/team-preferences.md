@@ -76,6 +76,7 @@ Default for new rules: untagged (apply universally). Add `[local]` only when bot
 
 15. **Apply SOLID principles to every change.**
    Single responsibility (one module = one reason to change — e.g. `sidecars.ts` owns sidecar I/O, nothing else), open/closed (extend via injection — `compareTargets` takes `scanTemplates` as an option rather than hard-coding the default), Liskov (substitutable providers — `StorageProvider` contract), interface segregation (narrow interfaces like `SourceSidecarWriter { writeFor, invalidate }` rather than god objects), dependency inversion (routes depend on the `SourceSidecarWriter` interface, not on `createSourceSidecarWriter`).
+   Extract shared code once it has 3 or more callers; with fewer, keep it inline. Separating concerns that are already distinct is the exception (rule 18). Decided: maintainer, 2026-12-08 (#1991)
    Why: Explicit user preference, reinforced in every major refactor of the performance work.
 
 16. **Rebase is the default git strategy.**
