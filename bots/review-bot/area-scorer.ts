@@ -158,7 +158,7 @@ export function scoreOne(touchedFiles: number, daysSinceBotTouched: number): num
  *   bots/fix-bot/index.ts                  -> bots/fix-bot/
  *   README.md                              -> null  (too shallow)
  */
-export function areaOf(path: string, maxDepth: number): string | null {
+export function areaOf(path: string, maxDepth = 4): string | null {
   const parts = path.split('/')
   if (parts.length < 2) return null // top-level file; not an area
   // Take min(parts.length - 1, maxDepth) segments; ensure trailing slash.

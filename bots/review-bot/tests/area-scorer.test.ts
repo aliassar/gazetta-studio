@@ -24,6 +24,11 @@ describe('areaOf — path → area-prefix at depth N', () => {
     expect(areaOf('bots/fix-bot/index.ts', 3)).toBe('bots/fix-bot/')
   })
 
+  it('defaults to four segments: the file's own folder', () => {
+    expect(areaOf('packages/gazetta/src/auth/principal.ts')).toBe('packages/gazetta/src/auth/')
+    expect(areaOf('bots/fix-bot/index.ts')).toBe('bots/fix-bot/')
+  })
+
   it('returns null for top-level files', () => {
     expect(areaOf('README.md', 3)).toBe(null)
     expect(areaOf('package.json', 3)).toBe(null)
