@@ -106,8 +106,11 @@ export async function ingestAsset(input: IngestInput): Promise<IngestResult> {
   })
   const { fields } = processed
   // A same-name upload replaces the asset's bytes; its alt and focal
-  // point describe the asset, so they survive unless the upload sets alt.
-  const previous = await readPreviousManifest(input.storage, input.assetsRoot, canonicalName)
+  // point describe the image, so they survive unless the upload sets alt.
+  // An upload of another kind (audio over an image) keeps neither.
+  const previous = fields.mime.startsWith('image/')
+    ? await readPreviousManifest(input.storage, input.assetsRoot, canonicalName)
+    : null
 
   const bytesPath = `${input.assetsRoot}/${processed.primary.path}`
   const manifest: AssetManifest = {

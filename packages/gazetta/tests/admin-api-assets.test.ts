@@ -178,6 +178,46 @@ describe('POST /api/assets', () => {
     expect(onDisk.focalPoint).toEqual({ x: 0.25, y: 0.75 })
   })
 
+  it('a re-upload of another kind keeps neither alt nor focal point', async () => {
+    const { app } = buildApp()
+    const up1 = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({
+        file: { name: 'hero.jpg', bytes: new Uint8Array(await jpegBuffer()), type: 'image/jpeg' },
+        name: 'hero',
+        alt: 'Red banner',
+      }),
+    })
+    expect(up1.status).toBe(201)
+    await app.request('/api/v1/assets/hero', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ focalPoint: { x: 0.25, y: 0.75 } }),
+    })
+    const wav = Buffer.alloc(108)
+    wav.write('RIFF', 0)
+    wav.writeUInt32LE(100, 4)
+    wav.write('WAVEfmt ', 8)
+    wav.writeUInt32LE(16, 16)
+    wav.writeUInt16LE(1, 20)
+    wav.writeUInt16LE(1, 22)
+    wav.writeUInt32LE(8000, 24)
+    wav.writeUInt32LE(8000, 28)
+    wav.writeUInt16LE(1, 32)
+    wav.writeUInt16LE(8, 34)
+    wav.write('data', 36)
+    wav.writeUInt32LE(64, 40)
+    const up2 = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({ file: { name: 'hero.wav', bytes: new Uint8Array(wav), type: 'audio/wav' }, name: 'hero' }),
+    })
+    expect(up2.status).toBe(201)
+    const onDisk = JSON.parse(await readFile(join(testDir, 'assets/hero.asset.json'), 'utf-8'))
+    expect(onDisk.mime).toBe('audio/wav')
+    expect(onDisk.alt).toBeNull()
+    expect(onDisk.focalPoint).toBeUndefined()
+  })
+
   it('a re-upload that sets alt replaces the old alt', async () => {
     const { app } = buildApp()
     const bytes = await jpegBuffer()
