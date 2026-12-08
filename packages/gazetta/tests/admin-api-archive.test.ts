@@ -705,6 +705,7 @@ describe('alias targets must be live items of the same kind', () => {
     expect((await post('/api/v1/pages/landing/archive', { aliasOf: 'home' })).status).toBe(200)
     const res = await post('/api/v1/pages/landing/archive', { aliasOf: 'nope' })
     expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe('ALIAS_TARGET_NOT_FOUND')
     expect((await readJson('pages/landing/page.json')).aliasOf).toBe('home')
   })
 })
