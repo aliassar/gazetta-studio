@@ -29,7 +29,8 @@ import { fileURLToPath } from 'node:url'
 import { LIGHT_MODEL, runClaude } from '../_lib/claude.js'
 import { printBanner, printNotice, printRunSummary, printTranscriptPath, printWarning } from '../_lib/ui.js'
 import { pruneReviewerLog, REVIEWER_LOG_PATH, tailReviewerLog } from './reviewer-log.js'
-import { readSkipList, SKIP_LIST_PATH } from './skip-list.js'
+import { RECIPE_NAMES } from './recipe-select.js'
+import { liveSkipList, readSkipList, SKIP_LIST_PATH } from './skip-list.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PROMPT_PATH = resolve(HERE, 'prompts/compact.md')
@@ -78,7 +79,8 @@ async function main(): Promise<void> {
     outputs: ['PR rewriting lessons-learned.md with current recurring patterns'],
   })
 
-  const skipList = readSkipList(SKIP_LIST_ABS)
+  // Expired skips aren't current signals, so they don't feed lessons.
+  const skipList = liveSkipList(readSkipList(SKIP_LIST_ABS), { now: Date.now(), recipes: RECIPE_NAMES })
   const entryCount = skipList.entries.length
   const ruleCount = skipList.rules.length
   const reviewerLog = tailReviewerLog(REVIEWER_LOG_ABS, REVIEWER_LOG_WINDOW)
