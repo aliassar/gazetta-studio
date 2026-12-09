@@ -8,9 +8,8 @@
  * - Initial full-site scan on admin boot.
  * - Incremental rescan after save: affected item + transitive dependents
  *   (fragment edits invalidate pages via `findDependentsFromSidecars`; asset
- *   edits invalidate referencing items via `readRefsForAsset`; template edits
- *   trigger a full-site rescan since no `template-deps` reverse-dep relation
- *   exists yet).
+ *   and template edits trigger a full-site rescan, pages and fragments in
+ *   every language, since no `template-deps` reverse-dep relation exists yet).
  * - When a rescan sees a page route added, removed or changed, every page is
  *   re-checked by the validators that read routes (`readsRoutes`, such as
  *   broken-links); their cache entry includes a fingerprint of the routes, so
@@ -485,12 +484,16 @@ async function targetsForCause(
 
   if (cause.kind === 'asset') {
     // readRefsForAsset would re-introduce a coupling we don't want here;
-    // for v1, treat asset edits as full-site rescan. The cost is low at
-    // envelope (5K pages x ~10ms validate per item = 50s worst case;
-    // typical scans are <1s thanks to cache hits).
+    // for v1, treat asset edits as full-site rescan: every page and every
+    // fragment, in every language, since fragments use assets too (#1989).
+    // The cost is low at envelope (5K pages x ~10ms validate per item = 50s
+    // worst case; typical scans are <1s thanks to cache hits).
     const out: SavedItem[] = []
     for (const entry of allPageEntries(site)) {
       out.push(savedItemFor('page', entry.name, entry.page.dir, entry.locale))
+    }
+    for (const entry of allFragmentEntries(site)) {
+      out.push(savedItemFor('fragment', entry.name, entry.fragment.dir, entry.locale))
     }
     return out
   }
