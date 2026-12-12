@@ -535,7 +535,7 @@ export default defineSite({
 
 Each admin instance appends to its own events file (`.gazetta/audit/events-{instance}.jsonl`) and its pruner rewrites only that file, so a prune can never drop an event another instance is appending (#1366). Instance ids change on every Cloud Run start and every Kubernetes or Fly reschedule, so files of instances that no longer run would otherwise never be pruned. Any instance's pruner therefore deletes another instance's file once every event in it is past `maxAgeMonths`. Deleting can't lose an event: an instance still writing to that file reads it before the delete and writes it back whole, so the file reappears with its old events, and the next pass deletes it again.
 
-The gap: when only `events` is set, files of instances that no longer run are never trimmed by the count, since only their owner rewrites them. The docs say so, and suggest setting `maxAgeMonths` as well.
+The gap: when only `events` is set, files of instances that no longer run are never trimmed by the count, since only their owner rewrites them.
 
 Decided: maintainer, 2026-12-12 (#2012)
 
