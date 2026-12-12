@@ -44,8 +44,10 @@ function buildApp(): Hono {
   }) as unknown as Hono
 }
 
+const savedToken = process.env.GAZETTA_TOKEN
 afterEach(() => {
-  delete process.env.GAZETTA_TOKEN
+  if (savedToken === undefined) delete process.env.GAZETTA_TOKEN
+  else process.env.GAZETTA_TOKEN = savedToken
 })
 
 describe('GAZETTA_TOKEN with forwarded-user', () => {

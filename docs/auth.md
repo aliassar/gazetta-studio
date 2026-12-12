@@ -181,7 +181,7 @@ Editor explicitly does NOT have `publish:production`, `publish:approve`, `review
 | Domain | Capabilities |
 |---|---|
 | Read | `read:pages`, `read:fragments`, `read:assets`, `read:audit-log` |
-| Edit | `edit:pages`, `edit:fragments`, `edit:assets`, `edit:locale-variants` |
+| Edit | `edit:pages`, `edit:fragments`, `edit:assets`, `edit:locale-variants` (accepted in roles, but not enforced yet: no route checks it, so on its own it allows no saves; [#2013](https://github.com/gazetta-studio/gazetta-studio/issues/2013)) |
 | Delete | `delete:pages`, `delete:fragments`, `delete:assets` |
 | Archive | `archive:pages`, `archive:fragments` (held by anyone with the matching `delete:*`) |
 | Publish | `publish:non-production`, `publish:production`, `publish:request`, `publish:approve` |
@@ -284,7 +284,7 @@ API routes live under `/api/v1`, and `GET /api/version` lists the API versions t
 | `POST /api/v1/publish/audit` (the pre-publish check) | `publish:non-production` or `publish:request` |
 | `POST /api/v1/publish`, `/api/v1/publish/stream`, `/api/v1/fetch` | `publish:non-production`; publishing to, or fetching into, a target whose `environment` is `production` also needs `publish:production`. For a target that requires publish approval, `POST /api/v1/publish` and `/api/v1/publish/stream` need `publish:request` instead, and create a request: a Gazetta token needs no elevation for it |
 | `GET /api/v1/system/cache/*` | `configure:site` |
-| `GET /api/v1/me` | (no capability; `401` without a signed-in user) |
+| `GET /api/v1/me` | (no capability; `401` without a signed-in user. With `trust: 'none'`, every request is the admin, so it answers `200`) |
 | `GET /api/health` | (no gate; intentionally public) |
 | `GET /api/version` | (no gate; the exact Gazetta version is included only for a signed-in caller) |
 | `/api/v1/auth/*` | (no capability; approving or denying a sign-in needs a signed-in browser, see [Signing in from the command line](#signing-in-from-the-command-line)) |
@@ -420,7 +420,8 @@ The legacy `GAZETTA_TOKEN` environment variable adds an `Authorization: Bearer <
 The token check's `401` is a problem body with `code: "UNAUTHENTICATED"` and no `WWW-Authenticate` header. Use it only for an admin reached through the API alone, with `trust: 'none'`:
 
 ```bash
-GAZETTA_TOKEN=$(openssl rand -base64 32) gazetta admin
+export GAZETTA_TOKEN=$(openssl rand -base64 32)
+gazetta admin &
 curl -H "Authorization: Bearer $GAZETTA_TOKEN" http://127.0.0.1:3000/admin/api/v1/pages
 ```
 
@@ -438,4 +439,4 @@ For the command line and agents on hosted admins, use [Gazetta tokens](#signing-
 - **Boot fails fast** on misconfigured `admin.auth`. An invalid trust mode, missing required field (e.g., `cloudflare-access` without `teamDomain`), or missing `trustedProxies`-without-`allowAnyOrigin` for `forwarded-user` throws `AuthConfigurationError` before the admin starts serving.
 - **JWT verification fails closed.** If Cloudflare's JWKS endpoint is unreachable, Gazetta returns 401 — does not let unsigned tokens through.
 - **Changing `admin.auth` needs a restart.** `gazetta dev` reloads other parts of `site.config.ts` when you save it, but not the auth settings: restart `gazetta dev` or `gazetta admin` after changing them.
-- **Logs do not include credentials.** A `401` names why the request was refused (for example an untrusted proxy address or a JWT claim that didn't match) in its body, to whoever sent the request, but never echoes token contents.
+- **Logs do not include credentials.** A `401` from the trust mode names why the request was refused (for example an untrusted proxy address or a JWT claim that didn't match) in its body, to whoever sent the request, but never echoes token contents. The `GAZETTA_TOKEN` check's `401` only says `Unauthorized`, whether the token was missing or wrong.
