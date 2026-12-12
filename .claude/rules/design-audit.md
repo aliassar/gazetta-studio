@@ -531,6 +531,20 @@ export default defineSite({
 
 **Migration**: existing sites without `audit.retention` block inherit history retention (no breaking change).
 
+### Pruning across instances
+
+Each admin instance appends to its own events file (`.gazetta/audit/events-{instance}.jsonl`) and its pruner rewrites only that file, so a prune can never drop an event another instance is appending (#1366). Instance ids change on every Cloud Run start and every Kubernetes or Fly reschedule, so files of instances that no longer run would otherwise never be pruned. Any instance's pruner therefore deletes another instance's file once every event in it is past `maxAgeMonths`. Deleting can't lose an event: an instance still writing to that file reads it before the delete and writes it back whole, so the file reappears with its old events, and the next pass deletes it again.
+
+The gap: when only `events` is set, files of instances that no longer run are never trimmed by the count, since only their owner rewrites them. The docs say so, and suggest setting `maxAgeMonths` as well.
+
+Decided: maintainer, 2026-12-12 (#PR)
+
+| Rejected | Why |
+|---|---|
+| Any pruner rewrites a file nothing has been appended to for a set time (say 7 days) | Both limits would hold everywhere, but an instance idle that long that appends during the rewrite loses that event |
+| Prune only an instance's own file; operators delete old instances' files by hand | Retention limits wouldn't hold on Cloud Run, Kubernetes or Fly, where most files belong to instances that no longer run |
+| Keep instance ids stable across restarts | Cloud Run gives no stable per-instance name, so ids would have to be coordinated through storage |
+
 ## Tampering limitation
 
 Audit log lives in target's writable storage; an admin with write access can edit revisions. v1 accepts this; external-sink Providers (v2) are the upgrade path for high-stakes operators who need tamper-evident logs. Documented as known limitation.
@@ -615,7 +629,7 @@ How audit log composes with each of the other 12 foundational dimensions plus th
 - Per-revision granularity (existing history pattern). Each instance writes its own revisions to ID-keyed files (`rev-{ts}.json`); reads aggregate via `readDir`. Multi-instance-correct by construction — no shared mutable state.
 - Multi-provider fan-out is per-request stateless (parallel `Promise.allSettled`). No coordination across instances.
 - Salt for actor / sourceIp pseudonymization read from env vars per-instance — deterministic across instances by sharing the env value.
-- Retention pruning runs per-target; per-revision file granularity means concurrent pruners on the same target converge (delete idempotent on ENOENT).
+- Retention pruning: each instance rewrites only its own events file, and deletes another instance's file only once every event in it has expired (see "Pruning across instances"); deletes are idempotent on ENOENT. Follows from Pruning across instances.
 - Index sidecars (when shipped) follow the per-edge pattern from asset-refs — concurrent writes don't race.
 
 ### Scale (#1)
