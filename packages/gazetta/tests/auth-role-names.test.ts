@@ -48,6 +48,16 @@ describe('roles named in roleMapping and defaultRole must exist (#1368)', () => 
     ).toThrow(/"reader"/)
   })
 
+  it('an empty defaultRole stops boot instead of refusing every unmatched user later', () => {
+    expect(() =>
+      buildAuthProvider({
+        trust: 'forwarded-user',
+        trustedProxies: ['10.0.0.5'],
+        roleMapping: { claim: 'groups', map: { admins: 'admin' }, defaultRole: '' },
+      }),
+    ).toThrow(AuthConfigurationError)
+  })
+
   it("tailscale's defaultRole naming an undeclared role stops boot", () => {
     expect(() => buildAuthProvider({ trust: 'tailscale', defaultRole: 'reader' })).toThrow(AuthConfigurationError)
   })

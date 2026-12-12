@@ -95,7 +95,7 @@ function checkRoleNames(config: AuthConfig): void {
   if ('roleMapping' in config && config.roleMapping) {
     const { map, defaultRole } = config.roleMapping
     const named = new Set(Object.values(map))
-    if (defaultRole) named.add(defaultRole)
+    if (defaultRole != null) named.add(defaultRole)
     for (const role of named) {
       if (!Object.hasOwn(BUILT_IN_ROLES, role) && !Object.hasOwn(customRoles, role)) {
         issues.push(
