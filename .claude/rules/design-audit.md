@@ -537,7 +537,7 @@ Each admin instance appends to its own events file (`.gazetta/audit/events-{inst
 
 The gap: when only `events` is set, files of instances that no longer run are never trimmed by the count, since only their owner rewrites them. The docs say so, and suggest setting `maxAgeMonths` as well.
 
-Decided: maintainer, 2026-12-12 (#PR)
+Decided: maintainer, 2026-12-12 (#2012)
 
 | Rejected | Why |
 |---|---|
