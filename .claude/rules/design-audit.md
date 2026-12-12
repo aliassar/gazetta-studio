@@ -533,17 +533,17 @@ export default defineSite({
 
 ### Pruning across instances
 
-Each admin instance appends to its own events file (`.gazetta/audit/events-{instance}.jsonl`), and its pruner trims that file. A pruner also trims another instance's file, to both `events` and `maxAgeMonths`, once nothing has been appended to it for 7 days: its newest event is more than 7 days old. Instance ids change on every Cloud Run start and every Kubernetes or Fly reschedule, so most files belong to instances that no longer run; this way both limits hold for them too, at most 7 days late. Before writing another instance's file, the pruner reads it again and skips it if it changed.
+Each admin instance appends to its own events file (`.gazetta/audit/events-{instance}.jsonl`), and its pruner trims that file. A pruner also trims another instance's file, to both `events` and `maxAgeMonths`, once nothing has been appended to it for 7 days: its newest event is more than 7 days old. Instance ids change on every Cloud Run start and every Kubernetes or Fly reschedule, so most files belong to instances that no longer run; this way both limits hold for them too, at most 7 days late. Before writing another instance's file, the pruner reads it again and skips it if it changed. When the trim leaves that file with no events, the pruner deletes it instead, so files of stopped instances don't pile up.
 
-The cost: a prune of another instance's file can still overlap that instance's append in the moment between the re-read and the write, losing the appended event. It needs an instance that is still running and appends its first event after 7 days without one. Rewriting every instance's file at any time, as the pruner did before, lost events from busy instances too (#1366).
+The cost: a prune of another instance's file can still overlap that instance's append in the moment between the re-read and the write, losing the appended event; the same holds for a delete. It needs an instance that is still running and appends its first event after 7 days without one. Rewriting every instance's file at any time, as the pruner did before, lost events from busy instances too (#1366).
 
 Decided: maintainer, 2026-12-12 (#2012)
 
 | Rejected | Why |
 |---|---|
+| Keep another instance's file when a trim empties it | Cloud Run makes a new file on every instance start, so empty files would pile up, and every audit query and prune reads each one |
 | Delete another instance's file once every event in it is past `maxAgeMonths` | A stopped instance's older events would outlive `maxAgeMonths` until its newest one expired, and with only `events` set its file would never be trimmed. A loss would need an instance idle for `maxAgeMonths`, which is rarer |
 | Prune only an instance's own file; operators delete old instances' files by hand | No event could be lost, but retention limits wouldn't hold on Cloud Run, Kubernetes or Fly, where most files belong to instances that no longer run |
-| Keep instance ids stable across restarts | Cloud Run gives no stable per-instance name, so ids would have to be coordinated through storage |
 
 ## Tampering limitation
 
@@ -629,7 +629,7 @@ How audit log composes with each of the other 12 foundational dimensions plus th
 - Per-revision granularity (existing history pattern). Each instance writes its own revisions to ID-keyed files (`rev-{ts}.json`); reads aggregate via `readDir`. Multi-instance-correct by construction — no shared mutable state.
 - Multi-provider fan-out is per-request stateless (parallel `Promise.allSettled`). No coordination across instances.
 - Salt for actor / sourceIp pseudonymization read from env vars per-instance — deterministic across instances by sharing the env value.
-- Retention pruning: each instance trims its own events file, and another instance's file only after 7 days without an append, re-reading it first (see "Pruning across instances"). Follows from Pruning across instances.
+- Retention pruning: each instance trims its own events file, and another instance's file only after 7 days without an append, re-reading it first and deleting it once empty (see "Pruning across instances"). Follows from Pruning across instances.
 - Index sidecars (when shipped) follow the per-edge pattern from asset-refs — concurrent writes don't race.
 
 ### Scale (#1)
