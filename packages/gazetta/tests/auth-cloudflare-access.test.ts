@@ -44,7 +44,10 @@ async function setup() {
     return async () => publicKey
   }
 
-  async function sign(claims: JWTPayload, opts: { exp?: number; iss?: string; aud?: string } = {}): Promise<string> {
+  async function sign(
+    claims: JWTPayload,
+    opts: { exp?: number; iss?: string; aud?: string | string[] } = {},
+  ): Promise<string> {
     const jwt = new SignJWT(claims)
       .setProtectedHeader({ alg: 'RS256', kid: 'test-key-1' })
       .setIssuedAt()
@@ -231,6 +234,31 @@ describe('createCloudflareAccessAuthProvider verification (Cut 4)', () => {
     })
     const principal = await provider.extractPrincipal(makeReq({ 'Cf-Access-Jwt-Assertion': token }))
     expect(principal!.id).toBe('user')
+  })
+
+  // Cloudflare's `aud` claim is the Access application's AUD tag, a
+  // 64-character hex string, sent as an array; it isn't the app's URL.
+  const AUD_TAG = '4714c1358e65fe4b408ad6d432a5f878f08194bdb4752441fd56faefa9b2b6f2'
+
+  it('accepts an AUD tag `aud` when audience is that tag', async () => {
+    const { jwksFactory, sign } = await setup()
+    const token = await sign({ sub: 'user' }, { iss: 'https://acme.cloudflareaccess.com', aud: [AUD_TAG] })
+    const provider = createCloudflareAccessAuthProvider({ teamDomain: 'acme', audience: AUD_TAG, jwksFactory })
+    const principal = await provider.extractPrincipal(makeReq({ 'Cf-Access-Jwt-Assertion': token }))
+    expect(principal!.id).toBe('user')
+  })
+
+  it('refuses an AUD tag `aud` when audience is the application URL', async () => {
+    const { jwksFactory, sign } = await setup()
+    const token = await sign({ sub: 'user' }, { iss: 'https://acme.cloudflareaccess.com', aud: [AUD_TAG] })
+    const provider = createCloudflareAccessAuthProvider({
+      teamDomain: 'acme',
+      audience: 'https://admin.example.com',
+      jwksFactory,
+    })
+    await expect(provider.extractPrincipal(makeReq({ 'Cf-Access-Jwt-Assertion': token }))).rejects.toBeInstanceOf(
+      AuthenticationError,
+    )
   })
 
   it('falls back to identity_nonce when sub is absent', async () => {
