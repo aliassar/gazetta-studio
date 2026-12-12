@@ -35,7 +35,8 @@
 import type { AuthIdentityProvider } from './provider.js'
 import { AuthConfigSchema, type AuthConfig } from './config.js'
 import { AuthConfigurationError } from './errors.js'
-import { unknownCapabilityIssues } from './role-resolver.js'
+import { builtInRoleNameIssues, unknownCapabilityIssues } from './role-resolver.js'
+import { BUILT_IN_ROLES } from './types.js'
 import { noneAuthProvider } from './providers/none.js'
 import { createForwardedUserAuthProvider } from './providers/forwarded-user.js'
 import { createCloudflareAccessAuthProvider } from './providers/cloudflare-access.js'
@@ -61,8 +62,7 @@ function flattenRoles(
  * vocabulary; a typo such as `read:pagez` previously booted without
  * a message. Now flagged once at boot: a warning naming the role and
  * capability by default, an `AuthConfigurationError` with the same
- * message under `admin.auth.strict: true`. Role-name collisions with
- * the built-in set are #1368's scope and stay untouched here.
+ * message under `admin.auth.strict: true`.
  */
 function checkUnknownCapabilities(config: AuthConfig): void {
   const customRoles = flattenRoles(config.roles)
@@ -84,12 +84,37 @@ function checkUnknownCapabilities(config: AuthConfig): void {
 const warnedUnknownCapabilities = new Set<string>()
 
 /**
+ * Boot-time role-name checks (#1368), always fatal: a custom role
+ * named after a built-in role would replace it, and a role named in
+ * `roleMapping` that nobody declared would only surface later as a
+ * misleading 401. `tailscale` checks its own `defaultRole`.
+ */
+function checkRoleNames(config: AuthConfig): void {
+  const customRoles = flattenRoles(config.roles) ?? {}
+  const issues = builtInRoleNameIssues(customRoles)
+  if ('roleMapping' in config && config.roleMapping) {
+    const { map, defaultRole } = config.roleMapping
+    const named = new Set(Object.values(map))
+    if (defaultRole) named.add(defaultRole)
+    for (const role of named) {
+      if (!Object.hasOwn(BUILT_IN_ROLES, role) && !Object.hasOwn(customRoles, role)) {
+        issues.push(
+          `admin.auth.roleMapping names role "${role}", which isn't a built-in role (admin, editor, viewer) or one declared in admin.auth.roles.`,
+        )
+      }
+    }
+  }
+  if (issues.length > 0) throw new AuthConfigurationError(issues.join(' '))
+}
+
+/**
  * Build the configured `AuthIdentityProvider`. Returns the
  * `none`-mode provider when `config` is undefined (the default
  * when `site.config.ts` has no `admin.auth` block).
  */
 export function buildAuthProvider(config: AuthConfig | undefined): AuthIdentityProvider {
   if (!config) return noneAuthProvider
+  checkRoleNames(config)
   checkUnknownCapabilities(config)
 
   switch (config.trust) {

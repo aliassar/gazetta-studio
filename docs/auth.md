@@ -183,7 +183,7 @@ admin: {
 }
 ```
 
-Custom roles can't redefine built-in role names (`admin`, `editor`, `viewer`) — that's flagged at boot.
+Custom roles can't redefine built-in role names (`admin`, `editor`, `viewer`): the admin refuses to start, naming the role.
 
 ### Group-claim → role mapping
 
@@ -206,6 +206,8 @@ admin: {
 - `claim`: where the user's groups come from. For `cloudflare-access` and `aws-cognito`, the name of the JWT claim holding a list of groups (for example `groups`, or `cognito:groups` for Cognito); for `azure-easy-auth`, the claim type in `X-MS-CLIENT-PRINCIPAL` (commonly `roles`; Azure sends one claim per group). `forwarded-user` always reads the comma-separated `X-Forwarded-Groups` header, so `claim` is only a label there.
 - `map`: upstream group name → Gazetta role name, a built-in role or one declared in `roles`. When a user is in several mapped groups, the first entry in `map` that matches wins, so list the most powerful role first.
 - `defaultRole` (optional): the role for users in none of the mapped groups. Leave it out, or set it to `null`, to turn those users away with `401`.
+
+A role named in `map` or `defaultRole` that is neither built in nor declared in `roles` stops the admin at startup, with a message naming the role.
 
 `roleMapping` works with `forwarded-user`, `cloudflare-access`, `azure-easy-auth` and `aws-cognito`. `tailscale` refuses it, because Tailscale Serve sends no groups; use its `defaultRole` instead.
 
