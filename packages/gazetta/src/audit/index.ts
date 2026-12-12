@@ -11,6 +11,7 @@ export {
   recordToAll,
   type AuditFailureLog,
   type AuditFailureLogger,
+  type AuditFailureContext,
 } from './recorder.js'
 export { computePseudonymizedId, pseudonymizeActor, type ActorPseudonymMode } from './pseudonymize.js'
 export {

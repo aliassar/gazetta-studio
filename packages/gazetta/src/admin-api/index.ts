@@ -30,6 +30,7 @@ import {
   type SourceContextResolver,
 } from './source-context.js'
 import { createRefusalRecorder } from './refusal-audit.js'
+import { createAuditFailureLogger } from './audit-failure-log.js'
 import { authMiddleware } from './middleware/auth.js'
 import { originMiddleware } from './middleware/origin.js'
 import { principalMiddleware } from './middleware/principal.js'
@@ -479,8 +480,10 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
   const auditDropped = auditProviders.length === 0
   // Write requests refused before a route is matched are recorded as
   // `sign-in` rows, within a per-instance allowance (design-audit.md).
+  const logAuditFailure = createAuditFailureLogger()
   const refusals = createRefusalRecorder({
     providers: auditProviders,
+    logFailure: logAuditFailure,
     trustMode: authProvider.trustMode,
     actorPseudonym,
     actorSalt: process.env.GAZETTA_AUDIT_ACTOR_SALT,
@@ -523,6 +526,7 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
       trustedProxyCount: auditConfig.trustedProxyCount,
       trustMode: authProvider.trustMode,
       recordUserAgent,
+      logFailure: logAuditFailure,
       refusals,
     }),
   )

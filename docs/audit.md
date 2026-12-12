@@ -404,7 +404,7 @@ Multi-instance correctness: per-instance files (`events-pod-A.jsonl`, `events-po
 
 ## Strict mode (compliance contexts)
 
-Default is **fail-open**: audit failures never block writes. Per [Universal Provider Requirement #5](../.claude/rules/design-plugins.md). Operator's monitoring catches the failure via structured logs.
+Default is **fail-open**: audit failures never block writes. Per [Universal Provider Requirement #5](../.claude/rules/design-plugins.md). Each failed write logs one JSON line to stderr with `"module": "admin-api.audit"`, naming the provider, the kind of failure and the reason and, when the request sent one, its `X-Request-Id`; never the event itself. Alert on that line to catch the failure.
 
 For HIPAA / SOC 2 contexts where "audit recording confirmed successful" is a hard prerequisite for the write to proceed:
 
