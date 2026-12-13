@@ -85,6 +85,8 @@ A dot disappears when that item matches the chosen target. Comparisons refresh a
 
 History belongs to a target and is recorded only when history is enabled there. A save records a revision on the target it writes to; a publish records a revision on its destination. Publishing does not replace the editing source's history with the destination's history.
 
+History, undo and retention ignore files such as `notes.json` in `.gazetta/history/revisions/` whose names do not match a revision ID.
+
 To inspect a target in the admin, switch to it with the active-target control, open that control's menu and choose **View history**. The History panel lists revisions with their operation, time, source for publishes, message and affected items. **Restore** returns to a chosen revision's snapshot; the current revision's button is disabled.
 
 An **Undo** action after a save or in a successful publish result restores the revision before the target's latest write. In a multi-destination publish, each result has its own Undo button. If another write has happened since the publish, Undo concerns that latest write, not a permanently pinned publish revision. Use History to choose a particular earlier state.

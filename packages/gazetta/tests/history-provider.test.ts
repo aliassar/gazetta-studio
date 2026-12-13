@@ -97,6 +97,18 @@ describe('createHistoryProvider', () => {
       expect(list.map(r => r.id)).toEqual([r3.id, r2.id, r1.id])
     })
 
+    it('ignores unrelated JSON files before applying the listing limit and retention', async () => {
+      const notes = '.gazetta/history/revisions/notes.json'
+      await storage.writeFile(notes, '{"id":"notes"}')
+      const h = createHistoryProvider({ storage, retention: 2 })
+      const first = await h.recordRevision(input({ a: '1' }))
+      const latest = await h.recordRevision(input({ a: '2' }))
+
+      expect((await h.listRevisions(1)).map(r => r.id)).toEqual([latest.id])
+      expect((await h.listRevisions()).map(r => r.id)).toEqual([latest.id, first.id])
+      expect(await storage.readFile(notes)).toBe('{"id":"notes"}')
+    })
+
     it('honors the limit parameter', async () => {
       const h = createHistoryProvider({ storage })
       const ids: string[] = []

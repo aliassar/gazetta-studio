@@ -139,7 +139,7 @@ export function createHistoryProvider(opts: CreateHistoryProviderOptions): Histo
    * delete into an arbitrary-file delete inside the storage root. Reject
    * anything outside the generated shape at the public boundary.
    */
-  const REVISION_ID_PATTERN = /^rev-\d+(?:-\d+)?(?:-[0-9a-f]{8})?$/
+  const REVISION_ID_PATTERN = /^rev-(\d+)(?:-(\d+))?(?:-([0-9a-f]{8}))?$/
   const isRevisionId = (id: string): boolean => REVISION_ID_PATTERN.test(id)
 
   /**
@@ -148,11 +148,10 @@ export function createHistoryProvider(opts: CreateHistoryProviderOptions): Histo
    * sequence 1, so a lexicographic sort would misorder `-10` before `-2`
    * once one millisecond sees 10+ revisions. Legacy ids (no suffix) sort
    * before suffixed ids at the same (ms, seq): they predate the suffixed
-   * scheme. Non-matching names sort last, by name.
+   * scheme. The listing filters out non-revision names before sorting.
    */
   const revisionIdKey = (id: string): [number, number, string] => {
-    const m = /^rev-(\d+)(?:-(\d+))?(?:-([0-9a-f]{8}))?$/.exec(id)
-    if (!m) return [Number.POSITIVE_INFINITY, 0, id]
+    const m = REVISION_ID_PATTERN.exec(id)!
     return [Number(m[1]), m[2] ? Number(m[2]) : 1, m[3] ?? '']
   }
   const compareRevisionIds = (a: string, b: string): number => {
@@ -179,6 +178,7 @@ export function createHistoryProvider(opts: CreateHistoryProviderOptions): Histo
     return entries
       .filter(e => !e.isDirectory && e.name.endsWith('.json'))
       .map(e => e.name.slice(0, -'.json'.length))
+      .filter(isRevisionId)
       .sort(compareRevisionIds)
   }
 
