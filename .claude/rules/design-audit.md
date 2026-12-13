@@ -702,7 +702,7 @@ Sites without `admin.audit` config use `HistoryAuditProvider` automatically. Exi
 - **Index sidecar** at hard-limit scale.
 - **Audit log query CLI** (`gazetta audit query --actor=X --since=Y`) and **right-to-be-forgotten scrub CLI** (`gazetta audit scrub`). Built when an operator asks: a GDPR erasure request, or 3+ requests for a command-line query. The drawer and `GET /api/v1/audit` already answer queries. Their earlier trigger, validation Cut 5, shipped without them.
 
-  Decided: maintainer, 2026-12-13 (#PRNUM)
+  Decided: maintainer, 2026-12-13 (#2017)
 
   | Rejected | Why |
   |---|---|
