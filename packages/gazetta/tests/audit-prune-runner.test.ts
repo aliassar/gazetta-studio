@@ -22,10 +22,10 @@ import type { DirEntry, StorageProvider } from '../src/types.js'
 import { runAuditPrune, type AuditPruneFailureLogEntry } from '../src/admin-api/audit-prune-runner.js'
 
 /**
- * Storage stub that succeeds at `readDir('.gazetta/audit')` (returns
- * one events file entry) but throws on `readFile` — drives
- * `pruneAuditEvents` past its missing-dir short-circuit into the
- * read-line path where the throw escapes.
+ * Storage stub that lists one events file and reads an old event from
+ * it, but throws on `writeFile` — drives `pruneAuditEvents` to the
+ * rewrite of its own file, where the throw escapes. (A failed read is
+ * taken as a file deleted after listing and skipped.)
  */
 function brokenAuditStorage(): StorageProvider {
   return {
@@ -36,7 +36,7 @@ function brokenAuditStorage(): StorageProvider {
       return []
     },
     async readFile(): Promise<string> {
-      throw new Error('storage unavailable')
+      return `${JSON.stringify({ timestamp: '2020-01-01T00:00:00Z' })}\n`
     },
     async writeFile(): Promise<void> {
       throw new Error('storage unavailable')
@@ -68,7 +68,8 @@ describe('runAuditPrune', () => {
     // Must not throw — Universal Provider Requirement #5 (fail-open).
     await runAuditPrune({
       storage: brokenAuditStorage(),
-      retentionConfig: { events: 10 },
+      retentionConfig: { maxAgeMonths: 1 },
+      instance: 'test',
       sink: e => entries.push(e),
     })
 

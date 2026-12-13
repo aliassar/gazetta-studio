@@ -55,6 +55,8 @@ export interface AuditPruneFailureLogEntry {
 export interface RunAuditPruneOptions {
   storage: StorageProvider
   retentionConfig: AuditRetentionConfig
+  /** This instance's audit file id: its own file is pruned at any time. */
+  instance?: string
   /**
    * Sink for failure log entries. Defaults to `console.error` with a
    * stringified JSON payload — matches the cache-stats-logger.ts
@@ -66,7 +68,7 @@ export interface RunAuditPruneOptions {
 export async function runAuditPrune(opts: RunAuditPruneOptions): Promise<void> {
   const sink = opts.sink ?? defaultFailureSink
   try {
-    await pruneAuditEvents(opts.storage, opts.retentionConfig)
+    await pruneAuditEvents(opts.storage, opts.retentionConfig, { instance: opts.instance })
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err))
     sink({

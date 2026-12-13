@@ -117,7 +117,14 @@ export function createHistoryAuditProvider(opts: HistoryAuditProviderOptions): A
     for (const entry of entries) {
       if (entry.isDirectory) continue
       if (!entry.name.startsWith('events-') || !entry.name.endsWith('.jsonl')) continue
-      const content = await storage.readFile(`${AUDIT_DIR}/${entry.name}`)
+      let content: string
+      try {
+        content = await storage.readFile(`${AUDIT_DIR}/${entry.name}`)
+      } catch {
+        // Deleted between listing and reading: a pruner removed a
+        // stopped instance's emptied file (design-audit.md).
+        continue
+      }
       for (const line of content.split('\n')) {
         const trimmed = line.trim()
         if (!trimmed) continue

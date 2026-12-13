@@ -400,7 +400,7 @@ Set one or both:
 
 The pruner runs at admin boot + every 6 hours. Background work; never blocks operations. Pruner failures fail-open — audit just accumulates until the next successful run.
 
-Multi-instance correctness: per-instance files (`events-pod-A.jsonl`, `events-pod-B.jsonl`) prune independently with no coordination. The `events` cap is global across all files (oldest events anywhere lose).
+With several admin instances, each instance's pruner trims its own file (`events-pod-A.jsonl`) at any time. It trims another instance's file (`events-pod-B.jsonl`) only once nothing has been appended to it for 7 days, because a rewrite could otherwise drop an event that instance is writing. Instance names change whenever an instance restarts on Cloud Run, Kubernetes or Fly, so most files belong to instances that have stopped: those files are trimmed to both `events` and `maxAgeMonths` too, at most 7 days late, and deleted once a trim leaves them empty. Before trimming another instance's file the pruner reads it again and leaves it alone if it changed. The `events` cap counts events across all files (oldest events anywhere lose), but a file that had an event in the last 7 days is trimmed only by its own instance's pruner.
 
 ## Strict mode (compliance contexts)
 

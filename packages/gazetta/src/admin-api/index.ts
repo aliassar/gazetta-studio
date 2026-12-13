@@ -467,11 +467,13 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
   // step here when they ship.
   const auditProviders: AuditProvider[] = []
   const auditStorage = auditStorageFor(source, opts.targetConfigs, opts.targets)
+  // The audit file this instance appends to; its pruner trims it at any time.
+  const auditInstance = resolveInstanceId()
   if (auditConfig.provider === 'history' && auditStorage) {
     auditProviders.push(
       createHistoryAuditProvider({
         storage: auditStorage,
-        instance: resolveInstanceId(),
+        instance: auditInstance,
       }),
     )
   }
@@ -678,6 +680,7 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
           events: retentionConfig.events,
           maxAgeMonths: retentionConfig.maxAgeMonths ?? null,
         },
+        instance: auditInstance,
       })
     // Boot pass.
     void runPrune()
