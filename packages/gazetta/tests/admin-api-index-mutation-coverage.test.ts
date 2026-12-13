@@ -283,8 +283,8 @@ describe('Cluster 2a — auth middleware route prefix `/api/*` (line 219 StringL
 
     // Without Authorization: 401 from authMiddleware. Killed by the
     // mutant — if the prefix is '', authMiddleware never runs on
-    // `/api/*` and `/api/health` returns 200 instead of 401.
-    const unauthorized = await app.request('/api/health')
+    // `/api/*` and `/api/version` returns 200 instead of 401.
+    const unauthorized = await app.request('/api/version')
     expect(unauthorized.status).toBe(401)
     const errorBody = ErrorResponseSchema.parse(await unauthorized.json())
     expect(errorBody).toMatchObject({ code: 'UNAUTHENTICATED', detail: 'Unauthorized' })
@@ -292,7 +292,7 @@ describe('Cluster 2a — auth middleware route prefix `/api/*` (line 219 StringL
     // With Authorization header: 200. Confirms the auth gate accepts
     // the bearer token; not strictly needed to kill the mutant but
     // documents the happy path.
-    const authorized = await app.request('/api/health', {
+    const authorized = await app.request('/api/version', {
       headers: { Authorization: 'Bearer secret-bearer-value' },
     })
     expect(authorized.status).toBe(200)

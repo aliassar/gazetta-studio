@@ -494,6 +494,9 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
     trustedProxyCount: auditConfig.trustedProxyCount,
     recordUserAgent,
   })
+  // Mounted ahead of every auth middleware: a refused sign-in must not
+  // make the admin look offline (design-offline.md, connection detection).
+  app.route('/', healthRoutes())
   // Bearer-token guard (legacy GAZETTA_TOKEN) — orthogonal to
   // upstream-identity extraction; runs before it.
   app.use('/api/*', authMiddleware(refusals))
@@ -618,11 +621,11 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
     }),
   )
   app.route(API_PREFIX, api)
-  // Outside the versioned API: preview (Q5), and the version and health
-  // routes, which a client calls before it knows which major to use (Q42, Q43).
+  // Outside the versioned API: preview (Q5), and the version route, which
+  // a client calls before it knows which major to use (Q42, Q43). Health
+  // is mounted above, before the auth middlewares.
   app.route('/', previewRoutes(resolveSource, templatesDir))
   app.route('/', versionRoutes())
-  app.route('/', healthRoutes())
 
   // Errors as problem+json (design-agent-access.md Q45). Registered after
   // every route: an unknown API path answers a problem, not the host's

@@ -76,7 +76,7 @@ A request that arrives without `X-Forwarded-User` from these names gets `401`.
 
 **`trustedProxies` is required.** The forwarded headers carry no signature; anything that reaches the admin can set them. Gazetta accepts them only on a connection from an address in `trustedProxies`: the proxy's address as the admin's server sees it. Addresses named in headers such as `X-Forwarded-For` don't count. List the proxies that connect to the admin directly; a proxy on the same machine connects from `127.0.0.1` or `::1`, so list those.
 
-A connection from any other address gets `401` on every `/api/*` route, with or without identity headers, `/api/health` included: point container health checks at the admin through the proxy, or from a listed address.
+A connection from any other address gets `401` on every `/api/*` route except `/api/health`, with or without identity headers. `/api/health` answers `200` from any address, so container health checks can call it directly.
 
 ```ts
 admin: {
@@ -285,11 +285,11 @@ API routes live under `/api/v1`, and `GET /api/version` lists the API versions t
 | `POST /api/v1/publish`, `/api/v1/publish/stream`, `/api/v1/fetch` | `publish:non-production`; publishing to, or fetching into, a target whose `environment` is `production` also needs `publish:production`. For a target that requires publish approval, `POST /api/v1/publish` and `/api/v1/publish/stream` need `publish:request` instead, and create a request: a Gazetta token needs no elevation for it |
 | `GET /api/v1/system/cache/*` | `configure:site` |
 | `GET /api/v1/me` | (no capability; `401` without a signed-in user. With `trust: 'none'`, every request is the admin, so it answers `200`) |
-| `GET /api/health` | (no gate; intentionally public) |
+| `GET /api/health` | (no gate; public, also outside `trustedProxies` and without the `GAZETTA_TOKEN` bearer token, so a lapsed sign-in never makes the admin look offline) |
 | `GET /api/version` | (no gate; the exact Gazetta version is included only for a signed-in caller) |
 | `/api/v1/auth/*` | (no capability; approving or denying a sign-in needs a signed-in browser, see [Signing in from the command line](#signing-in-from-the-command-line)) |
 
-"No gate" means no capability: with `forwarded-user`, a connection from outside `trustedProxies` still gets `401` on every `/api/*` route, and with `GAZETTA_TOKEN` set, every `/api/*` route needs the bearer token (below).
+"No gate" means no capability: with `forwarded-user`, a connection from outside `trustedProxies` still gets `401` on every `/api/*` route except `/api/health`, and with `GAZETTA_TOKEN` set, every `/api/*` route except `/api/health` needs the bearer token (below).
 
 ## Signing in from the command line
 
@@ -412,7 +412,7 @@ Where it says no, only the agent's own judgement and your agent client's setting
 
 ## Composing with the bearer-token guard
 
-The legacy `GAZETTA_TOKEN` environment variable adds an `Authorization: Bearer <token>` check to every `/api/*` request, `/api/health` and `/api/version` included, before the configured trust mode runs. It doesn't cover `/preview/*` or the dev server's `/__validation` stream. A request has to pass both checks:
+The legacy `GAZETTA_TOKEN` environment variable adds an `Authorization: Bearer <token>` check to every `/api/*` request except `/api/health` (`/api/version` included), before the configured trust mode runs. It doesn't cover `/preview/*` or the dev server's `/__validation` stream. A request has to pass both checks:
 
 - The token carries no identity. With any `trust` mode other than `none`, a request with only the bearer token has no principal and gets `401`, so the token can't give CI or scripts access to an admin behind upstream auth. A request with only the upstream identity gets `401` from the token check.
 - The admin's own browser requests don't send the token, so setting `GAZETTA_TOKEN` also locks you out of the admin in the browser. Don't use it for a solo setup you edit in the browser: put the admin behind a login layer, or keep it on `127.0.0.1`.
