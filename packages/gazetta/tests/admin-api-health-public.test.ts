@@ -4,7 +4,7 @@
  * offline (design-offline.md, connection detection). Every other
  * `/api/*` route still refuses those requests.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Hono } from 'hono'
 import { createAdminApp } from '../src/admin-api/index.js'
 import { createSourceContext } from '../src/admin-api/source-context.js'
@@ -38,6 +38,10 @@ function buildApp(auth: Record<string, unknown>): Hono {
 }
 
 const savedToken = process.env.GAZETTA_TOKEN
+// A token in the test process would refuse the requests before the trust checks run.
+beforeEach(() => {
+  delete process.env.GAZETTA_TOKEN
+})
 afterEach(() => {
   if (savedToken === undefined) delete process.env.GAZETTA_TOKEN
   else process.env.GAZETTA_TOKEN = savedToken
