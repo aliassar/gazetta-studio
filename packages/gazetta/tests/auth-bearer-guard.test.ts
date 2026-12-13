@@ -71,10 +71,9 @@ describe('GAZETTA_TOKEN with forwarded-user', () => {
     expect(res.status).toBe(200)
   })
 
-  it('also guards /api/health', async () => {
+  it('leaves /api/health open, so a missing token never reads as offline', async () => {
     process.env.GAZETTA_TOKEN = 'secret-token'
     const app = buildApp()
-    expect((await app.request('/api/health', {}, FROM_PROXY)).status).toBe(401)
-    expect((await app.request('/api/health', { headers: BEARER }, FROM_PROXY)).status).toBe(200)
+    expect((await app.request('/api/health', {}, FROM_PROXY)).status).toBe(200)
   })
 })
