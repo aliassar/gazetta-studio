@@ -138,4 +138,19 @@ describe('pruneAuditEvents across instances (#1366)', () => {
       eventsBefore: 1,
     })
   })
+
+  it('a query and a prune fail when an events file that still exists cannot be read', async () => {
+    const storage = memoryStorage()
+    storage.seed({ [pathOf('A')]: jsonl([event(daysAgo(1))]), [pathOf('B')]: jsonl([event(daysAgo(1))]) })
+    const failing: StorageProvider = {
+      ...storage,
+      async readFile(p: string) {
+        if (p === pathOf('B')) throw new Error('storage unavailable')
+        return storage.readFile(p)
+      },
+    }
+    const provider = createHistoryAuditProvider({ storage: failing, instance: 'A' })
+    await expect(provider.query({})).rejects.toThrow('storage unavailable')
+    await expect(pruneAuditEvents(failing, { events: 10 }, { instance: 'A' })).rejects.toThrow('storage unavailable')
+  })
 })

@@ -152,8 +152,10 @@ export async function pruneAuditEvents(
     let content: string
     try {
       content = await storage.readFile(path)
-    } catch {
+    } catch (err) {
       // Deleted between listing and reading (another pruner emptied it).
+      // Any other read failure fails the prune, so the runner logs it.
+      if (await storage.exists(path)) throw err
       continue
     }
     const instance = entry.name.slice('events-'.length, -'.jsonl'.length)
