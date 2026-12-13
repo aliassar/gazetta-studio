@@ -269,6 +269,7 @@ Every write **attempt** — success and write-class rejection:
 | `publish` (any target) | `success`, `write-failed`, `validation-failed`, `hook-cancelled`, `forbidden`, `unauthenticated` |
 | `delete` (page, fragment, or asset) | `success`, `forbidden`, `unauthenticated` |
 | `restore` (history rollback) | `success`, `forbidden`, `unauthenticated` |
+| `archive` (page or fragment) | `success`, `forbidden`, `unauthenticated` |
 | `configure-roles` (`site.config.ts`'s `admin.auth.roleMapping` change) | `success`, `validation-failed`, `forbidden`, `unauthenticated` |
 | `sign-in` (a write request refused before a route is matched: the `GAZETTA_TOKEN` guard, or the identity provider rejecting the request) | `unauthenticated` |
 
@@ -414,7 +415,7 @@ export default defineSite({
 | `truncated` | browser family + major version (e.g., `Chrome/119`); drops fingerprinting detail |
 
 Lower priority than IP — most operators don't enable. No `hashed` mode for UA (low entropy makes hashing weak; if you want privacy, use `truncated` or `none`).
-- Right-to-be-forgotten: future `gazetta audit scrub --actor=alice@example.com` CLI replaces actor field with `[scrubbed-{hash}]` in existing revisions. Hash is non-reversible. Required for GDPR-compliant operators. Trigger: validation Cut 5 CLI rewrite.
+- Right-to-be-forgotten: future `gazetta audit scrub --actor=alice@example.com` CLI replaces actor field with `[scrubbed-{hash}]` in existing revisions. Hash is non-reversible. Required for GDPR-compliant operators. Trigger: an operator asks for it (see Future directions).
 
 ### Pseudonymization (`admin.audit.actorPseudonym`)
 
@@ -699,8 +700,14 @@ Sites without `admin.audit` config use `HistoryAuditProvider` automatically. Exi
 - **Per-API-call recording** (reads, including read requests the identity layer or a capability check refuses). Compliance-tier; deferred until SOC 2 / HIPAA demand.
 - **External sink providers** (CloudWatch, Azure Monitor, etc.). Demand-driven; in-tree on first 3 operator requests for the same provider.
 - **Index sidecar** at hard-limit scale.
-- **Audit log query CLI** (`gazetta audit query --actor=X --since=Y`). Lands with validation Cut 5 CLI rewrite.
-- **Right-to-be-forgotten scrub CLI** (`gazetta audit scrub`). Same trigger.
+- **Audit log query CLI** (`gazetta audit query --actor=X --since=Y`) and **right-to-be-forgotten scrub CLI** (`gazetta audit scrub`). Built when an operator asks: a GDPR erasure request, or 3+ requests for a command-line query. The drawer and `GET /api/v1/audit` already answer queries. Their earlier trigger, validation Cut 5, shipped without them.
+
+  Decided: maintainer, 2026-12-13 (#PRNUM)
+
+  | Rejected | Why |
+  |---|---|
+  | File issues for both now, in Later | Tracks work no operator has asked for |
+  | Plan the scrub command now, the query command on demand | No erasure request has come in; the scrub is built when one does |
 - **CSV export.** `GET /api/audit` returns JSON; there's no export in the drawer. Left from [#200](https://github.com/gazetta-studio/gazetta-studio/issues/200).
 - **Events for role and config changes.** `configure-roles` is reserved but never recorded, and `site.config.ts` edits aren't recorded. Left from #200.
 - **A filter by target** in the drawer and `GET /api/audit`; publish events carry the target name in their metadata. Left from #200.
