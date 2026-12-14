@@ -37,7 +37,8 @@ export function itemAssetRefs(site: Site, item: Walkable): Set<string> {
   return addRefs(fragmentAssetRefs(site), item)
 }
 
-function fragmentAssetRefs(site: Site): Set<string> {
+/** Every asset name a fragment of the site references, in any language. */
+export function fragmentAssetRefs(site: Site): Set<string> {
   const names = new Set<string>()
   for (const frag of site.fragments.values()) addRefs(names, frag)
   for (const entry of site.fragmentLocales.values()) for (const frag of entry.locales.values()) addRefs(names, frag)

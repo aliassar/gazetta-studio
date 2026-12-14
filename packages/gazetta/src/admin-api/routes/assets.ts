@@ -67,9 +67,16 @@ import {
   SuggestAltResponseSchema,
 } from '../schemas/assets.js'
 import { TargetQuerySchema } from '../schemas/target-query.js'
+import type { ValidationScanner } from '../../validation/scanner.js'
 
 export interface AssetRoutesOptions {
   hooks?: HookRegistry
+  /**
+   * Background validation scanner. A change to an asset that pages or
+   * fragments show is followed by `rescan({ kind: 'asset', name })`, the way
+   * saves notify it for pages and fragments (#1989).
+   */
+  scanner?: ValidationScanner | null
 }
 
 /**
@@ -213,6 +220,11 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
   const editableTarget = requireEditableTarget(resolve)
   const app = apiApp<AuditEnv>()
   const hooks = opts.hooks
+  // Fire-and-forget, like manifest-save.ts: the response doesn't wait for
+  // the scan, which emits its own event when it finishes.
+  const notifyScanner = (name: string) => {
+    if (opts.scanner) void opts.scanner.rescan({ kind: 'asset', name })
+  }
 
   /**
    * PATCH /api/assets/:name — update asset metadata.
@@ -591,6 +603,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         })
         // Re-summarize with override locales so the client refresh shape
         // matches GET. Single-asset case uses the same enumerator.
+        notifyScanner(name)
         const summary = await summaryOf(source.storage, updated)
         if (locale !== null) summary.localeAlt = await localeAltOf(source.storage, name, locale)
         return c.json({ manifest: summary }, 200)
@@ -618,6 +631,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         // own load with its `(refs-scan)` fallback (#1139).
         site: source.manifest ? await loadSiteFromSource(source) : undefined,
       })
+      notifyScanner(name)
       // 204 No Content — standard REST for successful delete with no body.
       return c.body(null, 204)
     } catch (err) {
@@ -639,6 +653,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         history: source.history,
         contentRoot: source.contentRoot,
       })
+      notifyScanner(newName)
       return c.body(null, 204)
     } catch (err) {
       return assetProblem(c, err)
@@ -658,6 +673,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         manifest: source.manifest,
         history: source.history,
       })
+      notifyScanner(newName)
       return c.body(null, 204)
     } catch (err) {
       return assetProblem(c, err)
@@ -733,6 +749,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
       if (hooks && hookCtx) {
         await dispatchAfterUpload(hooks, hookAsset, { asset: hookAsset, hash: result.manifest.hash ?? '' }, hookCtx)
       }
+      notifyScanner(name)
       return c.json(
         { manifest: await summaryOf(source.storage, result.manifest), perUseAltCount: result.perUseAltCount },
         200,
@@ -840,6 +857,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         history: source.history,
         contentRoot: source.contentRoot,
       })
+      notifyScanner(name)
       return c.json({ manifest: result.manifest, bytesPath: result.bytesPath }, 201)
     } catch (err) {
       return assetProblem(c, err)
@@ -882,6 +900,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         if (asTyped === null) throw err
         await remove(asTyped)
       }
+      notifyScanner(name)
       return c.body(null, 204)
     } catch (err) {
       return assetProblem<400 | 404 | 500>(c, err)
@@ -1007,6 +1026,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
           hookCtx,
         )
       }
+      notifyScanner(result.manifest.name)
       return c.json({ manifest: result.manifest, bytesPath: result.bytesPath }, 201)
     } catch (err) {
       // Under strict mode the pre-write event already claims the

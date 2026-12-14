@@ -600,7 +600,7 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
   api.route('/', compareRoutes(resolveSource, opts.targets, opts.targetConfigs, templatesDir, scan))
   api.route('/', fieldRoutes(resolveSource, adminDir))
   api.route('/', historyRoutes(resolveSource, opts.targets, opts.targetConfigs))
-  api.route('/', assetRoutes(resolveSource, { hooks: opts.hooks }))
+  api.route('/', assetRoutes(resolveSource, { hooks: opts.hooks, scanner: opts.validationScanner ?? null }))
   api.route('/', systemRoutes(resolveSource))
   api.route('/', auditRoutes({ providers: auditProviders }))
   api.route('/', validationRoutes({ scanner: opts.validationScanner ?? null }))
