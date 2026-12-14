@@ -112,6 +112,52 @@ describe('item names on write routes', { timeout: 30000 }, () => {
     expect(await readdir(join(target, 'fragments'))).toEqual(['header'])
   })
 
+  it.each([
+    ['page', 'page-default'],
+    ['fragment', 'header-layout'],
+  ])('refuses to keep a dotted %s alias, but can rename without one', async (kind, template) => {
+    const { app, target } = await buildApp()
+    const dir = join(target, `${kind}s`, 'legacy.v1')
+    const manifest = join(dir, `${kind}.json`)
+    const original = JSON.stringify({ template })
+    await mkdir(dir)
+    await writeFile(manifest, original)
+    const route = `/api/v1/${kind}s/legacy.v1/rename`
+
+    const res = await app.request(route, post({ to: 'updated' }))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ detail: expect.stringMatching(/dot/i) })
+    expect(await readFile(manifest, 'utf8')).toBe(original)
+    expect(await readdir(join(target, `${kind}s`))).not.toContain('updated')
+
+    const retry = await app.request(route, post({ to: 'updated', keepAlias: false }))
+    expect(retry.status).toBe(200)
+    const archived = JSON.parse(await readFile(manifest, 'utf8'))
+    expect(archived.archived).toBe(true)
+    expect(archived.aliasOf).toBeUndefined()
+    const updated = join(target, `${kind}s`, 'updated', `${kind}.json`)
+    expect(JSON.parse(await readFile(updated, 'utf8'))).toMatchObject({ template })
+  })
+
+  it('checks dotted aliases pointing at a page before renaming it', async () => {
+    const { app, target } = await buildApp()
+    const pages = join(target, 'pages')
+    const home = join(pages, 'home', 'page.json')
+    const original = await readFile(home, 'utf8')
+    const alias = join(pages, 'old.v1', 'page.json')
+    const archived = JSON.stringify({ template: 'page-default', archived: true, aliasOf: 'home' })
+    await mkdir(join(pages, 'old.v1'))
+    await writeFile(alias, archived)
+
+    const res = await app.request('/api/v1/pages/home/rename', post({ to: 'updated' }))
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ detail: expect.stringMatching(/old\.v1/) })
+    expect(await readFile(home, 'utf8')).toBe(original)
+    expect(await readFile(alias, 'utf8')).toBe(archived)
+    expect(await readdir(pages)).not.toContain('updated')
+  })
+
   it('rejects a dotted name before writing any of a batch of new items', async () => {
     const { app, target } = await buildApp()
     const req = post({
