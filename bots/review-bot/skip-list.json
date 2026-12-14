@@ -3,135 +3,20 @@
   "entries": [
     {
       "fingerprint": {
-        "area": "packages/gazetta/src/admin-api/routes/publish.ts",
-        "type": "correctness",
-        "rule": "admin-api/routes/publish.ts:160"
-      },
-      "addedAt": "2026-06-02T09:00:01.336Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "TDD-first doesn't fit this NIT-severity dead-code-and-misleading-comment cleanup. The fix is \"delete 1 unused line + 3 lines of wrong comment\" — a structural change with no observable behavior shift (the surrounding `.catch` block at lines 164-167 masks any difference; downstream consumers either tolerate the degenerate empty-Map fallback or independently call `resolve()` themselves). The three test shapes available all fail load-bearing criteria: source-text regex is rule-41 proof-of-work that pins spelling not invariant; mock-resolver behavioral test pins implementation detail (\"getTargets must not call resolve\") rather than external contract and would block legitimate future refactors; no natural observable-behavior assertion exists. Premise verified correct via reading `createTargetRegistry`'s signature (takes only configs, not source) and auditing both resolver implementations for side effects (`staticSourceResolver` has none; `registrySourceResolver` only memoizes its own cache which `getTargets` never reads). Recommended maintainer action: apply the candidate's first suggestion directly — delete publish.ts:160 (the `bootstrapSource` binding) and publish.ts:145-147 (the misleading comment block). Self-evident 4-line cleanup at PR review; no generator-critic ceremony warranted."
-    },
-    {
-      "fingerprint": {
         "area": "packages/gazetta/tests/",
-        "type": "architecture",
-        "rule": "team-preferences.md#15"
-      },
-      "addedAt": "2026-06-03T09:24:58.018Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "This candidate is a mechanical structural refactor (replace three inline `memoryStorage(initial)` impls with thin wrappers around the shared `sharedMemoryStorage()` + `.seed()` helper, matching `manifest-locale.test.ts:18-27`). TDD-first does not fit: a behavior test would not change outcome before vs after — the validators don't change, and the existing `validation.test.ts` / `validation-scanner.test.ts` / `validation-alt-required.test.ts` suites are themselves the behavior contract this refactor must preserve. A structural file-content test pinning \"no inline `memoryStorage` definitions in these files\" would be proof-of-work that rule 41 says to prune; a developer would not naturally re-add an inline impl when the shared helper is established. The candidate's premise is sound and high-confidence (verified: 41-line, 33-line, 33-line inline impls; `as StorageProvider` cast at validation.test.ts:68 is load-bearing because of missing bytes/stream methods). Recommended maintainer action: apply by hand (or via fix-bot routed as `bug + ready-for-agent` per team-preferences rule 40 — SOLID/DRY violations are \"bugs\" in the rule-contract sense). Order per the candidate's `suggested_action`: `validation.test.ts` first (smallest blast radius, also clears the `as StorageProvider` cast), then `validation-scanner.test.ts` + `validation-alt-required.test.ts`. The change is bounded (~100 LOC removed, three 9-line wrappers added) and the existing test suites' green status is the regression proof."
-    },
-    {
-      "fingerprint": {
-        "area": "apps/admin/src/client/",
-        "type": "architecture",
-        "rule": "design-logging.md#structured-logging-mandatory"
-      },
-      "addedAt": "2026-06-07T08:13:19.574Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "The candidate offers two structurally-different resolutions ((a) ship a browser-side structured logger + migrate 9 callsites, (b) scope `design-logging.md` to server-side + document browser-tier guidance) and explicitly tells the maintainer to \"pick.\" Neither path admits a non-tautological failing test: option (a)'s only natural test is a static grep over `apps/admin/src/client/`, which is the proof-of-work pattern `team-preferences.md` rule 41 warns against keeping post-merge; option (b) is docs-only with no testable behavior. The drift is real (9 `console.warn` / `console.error` callsites in `apps/admin/src/client/`, plus a self-flagged TODO at `main.ts:77-83`), but resolving it requires a design grilling Q on `design-logging.md`'s scope — server-only or client-inclusive — and that choice composes with `design-offline.md` Cut 12's OfflineBanner work in ways a one-shot implementation can't pre-decide. Recommended maintainer action: open a short grilling Q on `design-logging.md` (a / b / \"scope to server + add a 'browser-tier guidance' paragraph deferring to OfflineBanner + future toast surface\"), lock the answer in the design doc, then either spec the client logger as its own designed feature or land the 20-30 line docs clarification (and reconcile the now-partially-obsolete `main.ts:77-83` TODO against shipped Cut 12)."
-    },
-    {
-      "fingerprint": {
-        "area": "bots/mutation-area-picker/",
-        "type": "architecture",
-        "rule": "team-preferences.md#38"
-      },
-      "addedAt": "2026-06-14T08:44:06.739Z",
-      "addedBy": "bot",
-      "reason": "needs-human",
-      "reasonNote": "Agent A exited 1; see /home/runner/work/gazetta-studio/gazetta-studio/bots/transcripts/review-bot/agent-a-27493328986-attempt1.jsonl"
-    },
-    {
-      "fingerprint": {
-        "area": "bots/feature-bot/tests/rate-limit-cascade-stop.test.ts",
-        "type": "tests",
-        "rule": "team-preferences.md#31"
-      },
-      "addedAt": "2026-06-17T09:29:22.281Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "This candidate fits tdd-first, not coverage-shape. The candidate's"
-    },
-    {
-      "fingerprint": {
-        "area": "bots/_lib/tests/github-comment-queries.test.ts,bots/_lib/tests/github-prior-comment.test.ts",
-        "type": "tests",
-        "rule": "testing-plan.md#test-quality-with-ai"
-      },
-      "addedAt": "2026-07-05T07:49:12.578Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "The candidate is legitimate — `github-prior-comment.test.ts` (150 LOC) is a genuine duplicate of the `hasPriorBotComment` + `hasPriorCommentFromBot` coverage already in `github-comment-queries.test.ts`. Two unique cases would need lifting first (empty-comments-array; end-of-body outcome-tag positioning that pins `.includes()` vs `.startsWith()` semantic). However, the coverage-shape recipe is scoped to filling coverage gaps against untested working code with per-test counterfactual discipline — its \"single commit, tests pass on first run\" contract doesn't map onto a lift-then-delete hygiene task, and its \"Not for\" clause explicitly excludes test-quality-rewrite work. The `tdd-first` recipe doesn't fit either (no defect to test-drive). Maintainer action: route as a fix-bot candidate per team-preferences rule 40 (task shape: one-shot hygiene / DRY violation with `bug + ready-for-agent`), OR split into two review-bot-ready cuts — (a) a legitimate `coverage-shape` cut adding the 2 unique cases (empty-comments-array; end-of-body tag positioning) to `github-comment-queries.test.ts` with counterfactuals, followed by (b) a maintainer-driven or fix-bot deletion of `github-prior-comment.test.ts`. Recommend the split so the coverage-shape recipe can handle the additive portion cleanly and the deletion goes through a shape better suited to file-level hygiene."
-    },
-    {
-      "fingerprint": {
-        "area": "bots/dead-code-watcher/index.ts",
-        "type": "comments",
-        "rule": "team-preferences.md#32"
-      },
-      "addedAt": "2026-08-09T05:35:34.065Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "The candidate is real and correctly identified — an orphaned JSDoc block at bots/dead-code-watcher/index.ts:618-624 documents extractLastAssistantText (moved to bots/_lib/transcript.ts, imported as extractSummary at line 46) and now floats above the unrelated openSkipListPR function. The mismatch is with the tdd-first recipe: a pure comment deletion has no behavioral change to capture as a failing test. The only test shape available is a static file-content regex assertion, which is (a) tautological in the \"assertions on file text\" sense and (b) proof-of-work per team-preferences rule 41 (an orphaned JSDoc reference to a symbol not in the file won't drift back through natural edits — only through deliberate re-introduction, which nobody does by accident). The recipe explicitly forbids implementation-only commits, so I cannot push the deletion alone."
-    },
-    {
-      "fingerprint": {
-        "area": "bots/dead-code-watcher/tests/skip-list.test.ts",
-        "type": "tests",
-        "rule": "team-preferences.md#19"
-      },
-      "addedAt": "2026-08-21T05:12:18.879Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "The candidate's premise is correct — lines 287 (`mkdirSync(tempDir, ...)` after `mkdtempSync` in `beforeEach`) and 289 (first `writeSkipList` immediately overwritten by line 292) are genuinely dead. However, neither Agent-A recipe fits this shape. The `coverage-shape` recipe's scope-guard explicitly restricts it to coverage-gap summaries; this candidate describes dead setup lines in a passing test. The `tdd-first` recipe requires a defect to test-drive, which doesn't exist here (removing dead lines is a no-behavior-change refactor). Per agent-a.md's \"recipe truly doesn't fit → STUCK, not let-me-try-the-other-recipe.\" Recommended maintainer action: apply the four-line deletion during the next Boy-Scout pass through `bots/dead-code-watcher/tests/skip-list.test.ts` (per team-preferences rule 19), or add the candidate to a skip-list entry so future audit-area passes don't re-surface it as bot-actionable. If a `mechanical-cleanup` recipe is ever added (single-commit, no-behavior-change diff, verify tests still pass, no counterfactual required), this candidate would fit it cleanly — but scoping and shipping that recipe is bigger than one candidate."
-    },
-    {
-      "fingerprint": {
-        "area": "bots/fix-bot/tests/",
-        "type": "tests",
-        "rule": "team-preferences.md#15"
-      },
-      "addedAt": "2026-09-11T09:08:49.882Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "This is a code-quality/DRY refactor (rule-15 extract-at-3-callers), not a coverage gap. Coverage-shape requires a missing test to fill; the three existing tests at `bots/fix-bot/tests/{push-force-with-lease,escalate-to-human-reset,past-pr-skip-list-reset}.test.ts` already cover their invariants correctly. The load-bearing work is (a) creating a shared helper and (b) migrating two call sites off a fragile `/[\\s\\S]+?\\n\\}\\n/` regex onto brace-counting — neither adds or removes behavioral coverage. Per team-preferences rule 40, the correct routing is fix-bot's `bug + ready-for-agent` queue with a structural TDD contract: failing test asserts exactly one `extractFunctionBody` definition exists in the shared module + the three test files import from it; passing state confirms the extraction completed. Recommendation to the maintainer: relabel/refile as a fix-bot `bug` candidate targeting `bots/_lib/test-source-inspect.ts` (preferred over `bots/fix-bot/tests/_helpers/` since the helper is generalizable — future bots reading their own `index.ts` in tests will want it too), OR hand-migrate the extraction directly. The fragile-regex concern is genuine (the summary's brittleness claim holds — a nested function whose closing brace lands at column 0 before the outer function's would break `/[\\s\\S]+?\\n\\}\\n/`), so this candidate should not be dropped from the skip-list as \"won't fix\"; it should be re-routed."
-    },
-    {
-      "fingerprint": {
-        "area": "bots/fix-bot/tests/push-force-with-lease.test.ts",
-        "type": "tests",
-        "rule": "team-preferences.md#41"
-      },
-      "addedAt": "2026-09-12T08:50:41.643Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "Tooling/architecture change (delete regex-over-source tests, add ESLint no-restricted-syntax rule) fitting neither coverage-shape nor tdd-first; would introduce ESLint contradicting the documented linter-disabled decision (.claude/rules/node/conventions.md + biome.json). Maintainer: accept file-content tests as sufficient, revisit linter-disabled as its own design pass, or extract a gitPush(args) helper into bots/_lib requiring --force-with-lease at the type level."
-    },
-    {
-      "fingerprint": {
-        "area": "bots/fix-bot/tests/failure-diagnostic.test.ts",
         "type": "tests",
         "rule": "team-preferences.md#26"
       },
-      "addedAt": "2026-09-11T09:00:00.000Z",
+      "addedAt": "2026-12-14T10:15:03.180Z",
       "addedBy": "bot",
       "reason": "stuck",
-      "reasonNote": "coverage-shape recipe excludes isolation-broken candidates (Not for clause: isolation-broken fits tdd-first, not coverage-shape). failure-diagnostic.test.ts:47-52 leaks a ${tmpdir()}/empty-${Date.now()}.jsonl per run (rule #26 isolation-paranoia). suggested_action is a hygiene refactor (swap resolve(tmpdir())+writeFileSync for the mkdtempSync/beforeEach/afterEach rmSync pattern), not new coverage. Maintainer: re-route to tdd-first, or apply the ~10-LOC hygiene refactor directly. Would fit a future mechanical-cleanup recipe (#729)."
-    },
-    {
-      "fingerprint": {
-        "area": "bots/fix-bot/tests/",
-        "type": "tests",
-        "rule": "testing-plan.md#shape-per-sub-system"
-      },
-      "addedAt": "2026-09-13T09:56:10.129Z",
-      "addedBy": "bot",
-      "reason": "stuck",
-      "reasonNote": "The candidate asks for behavioral coverage of the 5 verdict branches of `fixOneIssue` (bots/fix-bot/index.ts:257) via mocked octokit + mocked `runClaude` + stubbed `execFileSync`. This shape doesn't survive the coverage-shape recipe's anti-tautology gate. Four reasons: (1) `fixOneIssue` is not exported and has no public surface distinct from its 360-line body — the recipe's step-2 discipline (\"Read the SUT's public surface. Do NOT read the SUT's implementation while authoring assertions\") can't apply because every assertion would be derived from reading the implementation. (2) Four critical branches (`pushBranch`, `openFixPR`, `escalateToHuman`, `postFailureComment`) call file-internal helpers that can't be mocked from outside the module; tests would assert on `execFileSync` args like `['gh', 'pr', 'create', ...]`, pinning the implementation choice (`gh` CLI vs `octokit.pulls.create`) rather than the observable behavior (PR exists). (3) Non-trivial counterfactuals for the 5 verdict tests exist but only survive *deletions*, not *refactors* — a behavior-preserving change (inline `openFixPR`; swap `execFileSync` → `octokit.pulls.create`) breaks every one of the 5 tests. The recipe's review-tests skill flags this class as CRITICAL under \"behavioral vs implementation-coupled.\" (4) Feature-bot solved the same problem via extraction, not mocking: `bots/feature-bot/route-attempt.ts` is a pure `routeAttemptOutcome(outcome, ctx): RouteDecision` function tested with zero mocks in `bots/feature-bot/tests/escalation.test.ts`. Fix-bot has no equivalent `route-attempt.ts` — the routing is inline in `fixOneIssue`. This is a rule 38 symmetric-audit gap. Recommend maintainer refile as an **`architecture` candidate**: \"Extract fix-bot's generator-critic routing into a pure `bots/fix-bot/route-attempt.ts` module mirroring feature-bot's per rule 38 symmetric-bot audit; verdict-branch tests follow trivially in `route-attempt.test.ts` with typed inputs and zero mocks.\" The `tests`-flavored candidate on the current inline SUT shape would produce wire-verification tests that pin implementation over behavior. The existing `rate-limit-cascade-stop.test.ts` (source-regex smoke) is the honest coverage shape for the current SUT and was the maintainer's deliberate choice given the un-extracted structure."
+      "reasonNote": "This candidate gives three existing test files unique temp-directory names: `manifest.test.ts:8`, `resolver.test.ts:9` and `schema-content-compile.test.ts:47`, following `template-loader-folders.test.ts:8`. That is a setup change to existing tests, not a coverage gap. The coverage-shape recipe adds new tests and requires a counterfactual for each, and here there are no new tests, so it can't apply. The recipe also says isolation problems belong elsewhere. tdd-first needs a test that fails first, and a race between two runs sharing a directory can't be made to fail on demand. mechanical-cleanup only allows deletions, and this change adds a suffix. The premise is correct and the fix is three one-line edits. Two ways forward: the maintainer makes the edit directly, or it goes to fix-bot as a one-off `bug + ready-for-agent` issue under rule 40. A structural test would check it, for example \"no fixed-name `tempDir(...)` call in `tests/`\" (team rule 26), though that check may itself be the kind of drift-proof test rule 41 says to prune. Alternatively, add an `isolation-fix` recipe to review-bot (a single commit with no assertions, checked by a green suite) so candidates like this one fit a recipe.",
+      "recipes": [
+        "tdd-first",
+        "coverage-shape",
+        "mechanical-cleanup",
+        "simplify"
+      ]
     }
   ],
   "rules": []
