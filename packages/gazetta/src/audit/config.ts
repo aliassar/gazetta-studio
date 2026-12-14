@@ -54,7 +54,7 @@ const retentionSchema = z
  */
 const historyAuditSchema = z
   .object({
-    provider: z.literal('history'),
+    provider: z.literal('history').default('history'),
     retention: retentionSchema.optional(),
     /** `true` blocks writes when audit recording fails. Default false. */
     strict: z.boolean().optional(),

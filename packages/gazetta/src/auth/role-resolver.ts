@@ -116,21 +116,26 @@ export function resolveRole(args: ResolveRoleArgs): ResolvedRole | null {
  * `admin.auth.strict`.
  */
 export function validateCustomRoles(customRoles: Readonly<Record<string, ReadonlyArray<string>>>): string[] {
-  const issues: string[] = []
-  for (const name of Object.keys(customRoles)) {
-    if (name in BUILT_IN_ROLES) {
-      issues.push(
+  return builtInRoleNameIssues(customRoles).concat(unknownCapabilityIssues(customRoles))
+}
+
+/**
+ * Custom roles named after a built-in role. `expandRole` looks in
+ * custom roles first, so such a role would silently replace the
+ * built-in one; `buildAuthProvider` refuses it at boot (#1368).
+ */
+export function builtInRoleNameIssues(customRoles: Readonly<Record<string, ReadonlyArray<string>>>): string[] {
+  return Object.keys(customRoles)
+    .filter(name => Object.hasOwn(BUILT_IN_ROLES, name))
+    .map(
+      name =>
         `Custom role "${name}" conflicts with a built-in role. Choose a different name; built-in roles can't be redefined.`,
-      )
-    }
-  }
-  return issues.concat(unknownCapabilityIssues(customRoles))
+    )
 }
 
 /**
  * Unknown-capability issues only: the check `buildAuthProvider` runs
- * at boot (#1394). Role-name collisions with the built-in set are
- * #1368's scope and stay out of this path.
+ * at boot, as a warning unless `strict` (#1394).
  */
 export function unknownCapabilityIssues(customRoles: Readonly<Record<string, ReadonlyArray<string>>>): string[] {
   const issues: string[] = []

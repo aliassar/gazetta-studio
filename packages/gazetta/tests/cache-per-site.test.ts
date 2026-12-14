@@ -57,13 +57,35 @@ describe('forSite key scoping', () => {
     expect(await b.get('pages:home')).toBe(2)
   })
 
-  it('encodes site names with reserved characters (slash → dot)', async () => {
+  it('scopes a site name containing a slash', async () => {
     const inner = createMemoryCache()
-    // A site name with a slash should still scope correctly through
-    // the existing encodeRefName slash-to-dot rule.
     const cache = forSite(inner, 'studio/main')
     await cache.set('k', 'v')
     expect(await cache.get('k')).toBe('v')
+  })
+
+  it('accepts a site name containing a dot (#1372)', async () => {
+    const inner = createMemoryCache()
+    const cache = forSite(inner, 'acme.com')
+    await cache.set('pages:home', 'v')
+    expect(await cache.get('pages:home')).toBe('v')
+  })
+
+  it('accepts display names with spaces and capitals', async () => {
+    const inner = createMemoryCache()
+    const cache = forSite(inner, 'Gazetta Studio')
+    await cache.set('k', 'v')
+    expect(await cache.get('k')).toBe('v')
+  })
+
+  it('a colon in a site name cannot reach into another site', async () => {
+    const inner = createMemoryCache()
+    const a = forSite(inner, 'a')
+    const ab = forSite(inner, 'a:b')
+    await a.set('b:pages:home', 'A')
+    expect(await ab.get('pages:home')).toBeNull()
+    await ab.invalidatePrefix('pages:')
+    expect(await a.get('b:pages:home')).toBe('A')
   })
 
   it('throws when siteName is empty', () => {

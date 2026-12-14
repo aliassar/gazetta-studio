@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { canEncodeRefName } from './item-name.js'
 import { collectAssetRefs } from './assets/scan-manifest-for-asset.js'
 import type { ComponentEntry, FragmentManifest, PageManifest } from './types.js'
 
@@ -42,7 +43,7 @@ export function parseSidecarLocale(entryName: string): string | undefined {
  * round-trip bug into a loud error for anyone who tries.
  */
 export function encodeRefName(name: string): string {
-  if (name.includes('.')) {
+  if (!canEncodeRefName(name)) {
     throw new Error(
       `Invalid reference name "${name}": dot is reserved for path encoding. ` +
         `Use lowercase-kebab-case with / for subfolders (e.g. "buttons/primary").`,

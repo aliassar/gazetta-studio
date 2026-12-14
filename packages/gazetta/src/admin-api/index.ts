@@ -30,6 +30,7 @@ import {
   type SourceContextResolver,
 } from './source-context.js'
 import { createRefusalRecorder } from './refusal-audit.js'
+import { createAuditFailureLogger } from './audit-failure-log.js'
 import { authMiddleware } from './middleware/auth.js'
 import { originMiddleware } from './middleware/origin.js'
 import { principalMiddleware } from './middleware/principal.js'
@@ -466,11 +467,13 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
   // step here when they ship.
   const auditProviders: AuditProvider[] = []
   const auditStorage = auditStorageFor(source, opts.targetConfigs, opts.targets)
+  // The audit file this instance appends to; its pruner trims it at any time.
+  const auditInstance = resolveInstanceId()
   if (auditConfig.provider === 'history' && auditStorage) {
     auditProviders.push(
       createHistoryAuditProvider({
         storage: auditStorage,
-        instance: resolveInstanceId(),
+        instance: auditInstance,
       }),
     )
   }
@@ -479,8 +482,10 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
   const auditDropped = auditProviders.length === 0
   // Write requests refused before a route is matched are recorded as
   // `sign-in` rows, within a per-instance allowance (design-audit.md).
+  const logAuditFailure = createAuditFailureLogger()
   const refusals = createRefusalRecorder({
     providers: auditProviders,
+    logFailure: logAuditFailure,
     trustMode: authProvider.trustMode,
     actorPseudonym,
     actorSalt: process.env.GAZETTA_AUDIT_ACTOR_SALT,
@@ -489,6 +494,9 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
     trustedProxyCount: auditConfig.trustedProxyCount,
     recordUserAgent,
   })
+  // Mounted ahead of every auth middleware: a refused sign-in must not
+  // make the admin look offline (design-offline.md, connection detection).
+  app.route('/', healthRoutes())
   // Bearer-token guard (legacy GAZETTA_TOKEN) — orthogonal to
   // upstream-identity extraction; runs before it.
   app.use('/api/*', authMiddleware(refusals))
@@ -523,6 +531,7 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
       trustedProxyCount: auditConfig.trustedProxyCount,
       trustMode: authProvider.trustMode,
       recordUserAgent,
+      logFailure: logAuditFailure,
       refusals,
     }),
   )
@@ -612,11 +621,11 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
     }),
   )
   app.route(API_PREFIX, api)
-  // Outside the versioned API: preview (Q5), and the version and health
-  // routes, which a client calls before it knows which major to use (Q42, Q43).
+  // Outside the versioned API: preview (Q5), and the version route, which
+  // a client calls before it knows which major to use (Q42, Q43). Health
+  // is mounted above, before the auth middlewares.
   app.route('/', previewRoutes(resolveSource, templatesDir))
   app.route('/', versionRoutes())
-  app.route('/', healthRoutes())
 
   // Errors as problem+json (design-agent-access.md Q45). Registered after
   // every route: an unknown API path answers a problem, not the host's
@@ -674,6 +683,7 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
           events: retentionConfig.events,
           maxAgeMonths: retentionConfig.maxAgeMonths ?? null,
         },
+        instance: auditInstance,
       })
     // Boot pass.
     void runPrune()

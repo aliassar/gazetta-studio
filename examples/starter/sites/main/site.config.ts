@@ -24,7 +24,7 @@ export default defineSite({
   // },
 
   // Audit log (optional). Audit is on by default with sensible
-  // privacy defaults — events stored in each target's
+  // privacy defaults — every event is stored on the editing target, in
   // `.gazetta/audit/events-{instance}.jsonl`. See docs/audit.md for
   // the full reference: privacy modes, retention windows,
   // capability gating, deployment patterns.

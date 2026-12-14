@@ -48,10 +48,10 @@ export interface Finding {
 export interface KnipReport {
   issues: KnipIssueRecord[]
 }
-export interface KnipNamed {
+interface KnipNamed {
   name: string
 }
-export interface KnipIssueRecord {
+interface KnipIssueRecord {
   file: string
   files?: KnipNamed[]
   exports?: KnipNamed[]

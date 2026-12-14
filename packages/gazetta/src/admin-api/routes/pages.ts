@@ -36,6 +36,7 @@ import { buildHookContext, dispatchAfterLoad, type HookRegistry } from '../../ho
 import { makeAuditFiringEmitter } from '../hook-audit-emitter.js'
 import { InvalidLocaleError, PageNotFoundError, savePage } from '../../pages/save.js'
 import { createPage } from '../../pages/create.js'
+import { DOTTED_ITEM_NAME_MESSAGE } from '../../item-name.js'
 import { REDIRECT_RESTORE_MESSAGE } from '../../archive-helpers.js'
 
 export interface PageRoutesOptions {
@@ -178,6 +179,7 @@ export function pageRoutes(
           200,
         )
       }
+      if (result.code === 'DOTTED_NAME') return problem(c, 400, 'BAD_REQUEST', DOTTED_ITEM_NAME_MESSAGE)
       if (result.code === 'LIVE_CONFLICT') {
         return problem(c, 409, 'LIVE_CONFLICT', `Page "${result.name}" already exists`)
       }

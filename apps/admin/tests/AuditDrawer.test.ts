@@ -19,6 +19,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { AuditActionSchema, AuditOutcomeSchema } from 'gazetta/admin-api/schemas'
 import AuditDrawer from '../src/client/components/AuditDrawer.vue'
 import { AUDIT_API, type AuditApi } from '../src/client/composables/api.js'
 import type { AuditEvent, AuditQueryFilter, AuditQueryResponse } from '../src/client/api/client.js'
@@ -180,6 +181,24 @@ describe('AuditDrawer', () => {
       await flushPromises()
       const options = (w.vm as unknown as { ACTION_OPTIONS: { value: string }[] }).ACTION_OPTIONS
       expect(options.map(o => o.value)).toContain('sign-in')
+    })
+
+    it('offers every recorded action and outcome, and filters by archive', async () => {
+      const { api, calls } = fakeAuditApi({ events: [], externalSinks: [] })
+      const w = mountDrawer(api)
+      await flushPromises()
+      const vm = w.vm as unknown as {
+        ACTION_OPTIONS: { value: string; label: string }[]
+        OUTCOME_OPTIONS: { value: string; label: string }[]
+        filterAction: string | null
+      }
+      expect(vm.ACTION_OPTIONS.map(o => o.value)).toEqual(AuditActionSchema.options)
+      expect(vm.OUTCOME_OPTIONS.map(o => o.value)).toEqual(AuditOutcomeSchema.options)
+      for (const o of [...vm.ACTION_OPTIONS, ...vm.OUTCOME_OPTIONS]) expect(o.label).not.toBe('')
+
+      vm.filterAction = 'archive'
+      await flushPromises()
+      expect(calls.at(-1)).toEqual({ action: 'archive' })
     })
 
     it('clears filters via the clear button', async () => {

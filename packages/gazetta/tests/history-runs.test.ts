@@ -2,11 +2,14 @@
  * The per-run index (design-agent-access.md Q48) and retention that
  * counts a run as one entry (Q51).
  */
+import { rm } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { createHistoryProvider, groupIntoEntries } from '../src/history-provider.js'
 import { createRunIndex, runItemName } from '../src/history-runs.js'
+import { createFilesystemProvider } from '../src/providers/filesystem.js'
 import { removeSensitiveState } from '../src/state-remove.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
+import { tempDir } from './_helpers/temp.js'
 
 const ROOT = '.gazetta/history'
 
@@ -48,6 +51,56 @@ describe('the run index', () => {
       'rev-3-1-cccccccc',
     ])
     expect(await index.listRuns()).toEqual(['r1'])
+  })
+
+  it('stores selectors without NTFS stream separators or collisions with literal @', async ({ onTestFinished }) => {
+    const dir = tempDir(`run-index-${Date.now()}`)
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const storage = createFilesystemProvider(dir)
+    const index = createRunIndex(storage, ROOT)
+    await index.record('r1', 'rev-1-1-aaaaaaaa', [
+      'pages/home/page.fr.json',
+      'pages/home@fr/page.json',
+      'pages/home@/page.fr.json',
+      'fragments/nav/top/fragment.pt-br.json',
+      'assets/hero.asset.fr.dark.json',
+    ])
+    const files = await storage.readDir(`${ROOT}/runs/r1/items`)
+    expect(files.every(file => !file.name.includes(':'))).toBe(true)
+    expect(await index.listItems('r1')).toEqual([
+      'assets.hero:fr.dark',
+      'fragments.nav.top:pt-br',
+      'pages.home:fr',
+      'pages.home@:fr',
+      'pages.home@fr',
+    ])
+  })
+
+  it('leaves plain names alone and does not lengthen localized filenames', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    const name = 'a' + '@'.repeat(130)
+    const long = 'b'.repeat(235) // 244-byte leaf, leaving 11 bytes for the atomic write suffix.
+    await index.record('r1', 'rev-1-1-aaaaaaaa', [`pages/${name}/page.json`, `pages/${long}/page.fr.json`])
+    const files = await storage.readDir(`${ROOT}/runs/r1/items`)
+    expect(files.map(f => f.name).sort()).toEqual([`pages.${name}`, `pages@${long}@fr`])
+    expect(await index.listItems('r1')).toEqual([`pages.${name}`, `pages.${long}:fr`])
+  })
+
+  it('lists old and new markers for the same item only once', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    const itemsDir = `${ROOT}/runs/r1/items`
+    storage.seed({ [`${itemsDir}/pages.home:fr`]: '', [`${itemsDir}/fragments.header:ar`]: '' })
+    await index.record('r1', 'rev-1-1-aaaaaaaa', ['pages/home/page.fr.json', 'pages/home@fr/page.json'])
+
+    expect(await index.listItems('r1')).toEqual(['fragments.header:ar', 'pages.home:fr', 'pages.home@fr'])
+    expect((await storage.readDir(itemsDir)).map(e => e.name).sort()).toEqual([
+      'fragments.header:ar',
+      'pages.home:fr',
+      'pages.home@fr',
+      'pages@home@fr',
+    ])
   })
 
   it('two instances writing the same entries leave one file each, without errors', async () => {

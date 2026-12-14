@@ -146,9 +146,8 @@ describe('SiteConfigSchema validation', () => {
   it('accepts config with admin block (forward-compat for foundations)', () => {
     const result = SiteConfigSchema.safeParse({
       name: 'main',
-      // Top-level cache field holds the constructed AdminCache instance
-      // (Path X). Zod accepts it as opaque (z.unknown()).
-      cache: { get: () => null, set: () => {}, invalidate: () => {} },
+      // Top-level cache field holds the constructed AdminCache instance (Path X).
+      cache: memoryCache(),
       admin: {
         auth: { trust: 'cloudflare-access' },
         audit: { providers: ['history'] },

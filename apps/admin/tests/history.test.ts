@@ -185,21 +185,22 @@ describe('History on save', () => {
     // stays in the snapshot but flips to `archived: true`. Hard delete
     // (purge) is opt-in via `?permanent=true` and DOES remove from the
     // snapshot — covered by the next test.
-    await app.request('/api/v1/pages', {
+    const created = await app.request('/api/v1/pages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.history-delete-test', template: 'page-default' }),
+      body: JSON.stringify({ name: 'history-delete-test', template: 'page-default' }),
     })
-    const del = await app.request('/api/v1/pages/.history-delete-test', { method: 'DELETE' })
+    expect(created.status).toBe(200)
+    const del = await app.request('/api/v1/pages/history-delete-test', { method: 'DELETE' })
     expect(del.status).toBe(200)
 
     const entries = await readdir(resolve(contentDir, '.gazetta/history/revisions'))
     const latest = entries.sort().at(-1)!
     const manifest = JSON.parse(await readFile(resolve(contentDir, '.gazetta/history/revisions', latest), 'utf-8'))
     // Page still in the snapshot.
-    expect(manifest.snapshot).toHaveProperty('pages/.history-delete-test/page.json')
+    expect(manifest.snapshot).toHaveProperty('pages/history-delete-test/page.json')
     // The blob the snapshot points at carries `archived: true`.
-    const blobHash = manifest.snapshot['pages/.history-delete-test/page.json']
+    const blobHash = manifest.snapshot['pages/history-delete-test/page.json']
     const blobPath = resolve(contentDir, '.gazetta/history/objects', blobHash.slice(0, 2), blobHash.slice(2))
     const blob = JSON.parse(await readFile(blobPath, 'utf-8'))
     expect(blob.archived).toBe(true)

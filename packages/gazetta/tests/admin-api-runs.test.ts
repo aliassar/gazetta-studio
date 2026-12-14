@@ -259,12 +259,20 @@ describe('reverting a run', () => {
     expect(JSON.parse(await local.readFile('pages/news/page.json')).archived).toBeUndefined()
   })
 
-  it('reverts a language version as its own item', async () => {
+  it('reverts a language version once even if both run markers exist', async () => {
     const { app, local } = setup()
     const token = await signIn(app)
+    local.seed({ '.gazetta/history/runs/r1/items/pages.home:fr': '' })
     await save(app, token, 'r1', { name: 'home', locale: 'fr', manifest: page('Accueil par agent') })
-    const body = (await (await revert(app, token)).json()) as Reverted
+    const shown = await app.request('/api/v1/runs/r1', { headers: token })
+    expect(shown.status, await shown.clone().text()).toBe(200)
+    expect(await shown.json()).toMatchObject({ items: [expect.objectContaining({ item: 'pages.home:fr' })] })
+
+    const res = await revert(app, token)
+    expect(res.status, await res.clone().text()).toBe(200)
+    const body = (await res.json()) as Reverted
     expect(body.items).toEqual([expect.objectContaining({ item: 'pages.home:fr', status: 'reverted' })])
+    expect(await createHistoryProvider({ storage: local }).runs!.listRevisions(body.revertRun)).toHaveLength(1)
     expect(await titleOf(local, 'pages/home/page.fr.json')).toBe('Accueil')
     expect(await titleOf(local, 'pages/home/page.json')).toBe('Home')
   })

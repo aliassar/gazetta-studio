@@ -1,6 +1,6 @@
 # Audit log
 
-Gazetta records every save, publish, delete, and history-restore as a structured audit event. The events live with each target's content under `.gazetta/audit/`, queryable through the admin's audit drawer (top-bar active-target menu → "View audit log") and through `GET /api/v1/audit`.
+The admin records saves, publishes, archives, history restores and the other actions listed below as structured audit events. It writes every event to one log, under `.gazetta/audit/` on the editing target (the target you save to), whichever target an action touches; see [Where events live](#where-events-live). You read it in the admin's audit drawer (top-bar active-target menu → "View audit log") and through `GET /api/v1/audit`.
 
 Audit is **on by default**. Zero config: every Gazetta admin process records to a per-instance JSONL file; the admin drawer reads from it. Operators add config when they want pseudonymization, source-IP recording, retention windows, or external sinks (when those ship).
 
@@ -12,10 +12,11 @@ Each event captures **what happened** + **who did it** + **what they touched**:
 {
   "timestamp": "2026-05-04T14:23:05.000Z",
   "actor": {
-    "id": "alice@example.com",
+    "id": "6a1f0c2e-…",
     "email": "alice@example.com",
     "role": "editor",
-    "trustMode": "cloudflare-access"
+    "trustMode": "cloudflare-access",
+    "capabilities": ["read:*", "edit:*", "publish:non-production"]
   },
   "action": "save",
   "outcome": "success",
@@ -30,6 +31,8 @@ Each event captures **what happened** + **who did it** + **what they touched**:
 }
 ```
 
+The actor is a snapshot of the person at the time of the action: `id` is the identity provider's stable subject (with `cloudflare-access`, the JWT's `sub`, or `identity_nonce` when there's no `sub`), not the email address; `email` when the provider sends one; the `role` they had; and, unless `actorPseudonym: 'sha256'` is set, the `capabilities` that role granted. With pseudonymization on, `id` is a salted hash and `email` and `capabilities` are left out. With `trust: 'none'`, the actor's `id` is `unknown` and its role `admin`.
+
 Every event made through the admin says how the request came in:
 
 - **`channel`**: `browser`, or `token` for a command-line client such as `gz` signed in as the person (see [Signing in from the command line](auth.md#signing-in-from-the-command-line)). The actor is always the person.
@@ -40,31 +43,53 @@ History revisions record the same fields, and the person who made the change as 
 
 Recorded actions:
 
-| Action            | When                                                           |
-| ----------------- | -------------------------------------------------------------- |
-| `save`            | A page or fragment manifest is written                         |
-| `publish`         | Content is published to a target: one event per target, so a publish to staging and production records two |
-| `delete`          | A page, fragment, or asset is deleted                          |
-| `restore`         | A history undo or arbitrary rollback executes                  |
-| `publish-request` | A publish to a target that requires approval creates a request instead: one event per request, with `metadata.targetName` and `metadata.requestId` |
-| `configure-roles` | Reserved for role-mapping changes (lands when reviews ship)    |
-| `login-approve`   | A command-line sign-in is approved, or an approval is refused (outcome `forbidden` or `unauthenticated`) |
-| `login-deny`      | A command-line sign-in is denied                               |
-| `grant-revoke`    | A command-line sign-in is revoked                              |
+| Action              | When                                                           |
+| ------------------- | -------------------------------------------------------------- |
+| `save`              | A page or fragment is saved (`PUT`); a write refused for lack of an `edit:` capability; under [strict mode](#strict-mode-compliance-contexts), an asset upload |
+| `publish`           | Content is published to a target from the admin: one event per target, so a publish to staging and production records two |
+| `publish-request`   | A publish to a target that requires approval creates a request instead: one event per request, with `metadata.targetName` and `metadata.requestId` |
+| `delete`            | A request refused for lack of a `delete:` capability. A successful delete records `archive` or `purge` |
+| `archive`           | A page or fragment is archived, including `DELETE /api/v1/pages/:name` and `/api/v1/fragments/:name`, and a create that replaces an archive |
+| `unarchive`         | An archived page or fragment is restored                       |
+| `purge`             | An archived page or fragment is deleted for good, including `DELETE …?permanent=true` |
+| `rename`            | A page or fragment is renamed                                  |
+| `create-redirect`   | A redirect is created (`metadata.aliasOf` names where it points) |
+| `restore`           | A history undo or rollback runs                                |
+| `review-submit`     | Content is submitted for review                                |
+| `review-approve`    | Content under review is approved                               |
+| `review-reject`     | Content under review is rejected (`metadata.comment` holds the reason) |
+| `review-withdraw`   | A review is withdrawn, by its submitter or by archiving the item |
+| `ai-suggest-alt`    | An AI alt-text suggestion is requested for an asset (`metadata.refused` says whether the model declined) |
+| `hook-fired`        | A save, publish or upload hook runs (`metadata.source` and `metadata.hookName` name it) |
+| `configure-roles`   | Reserved for role-mapping changes; nothing records it yet      |
+| `login-approve`     | A command-line sign-in is approved, or an approval is refused (outcome `forbidden` or `unauthenticated`) |
+| `login-deny`        | A command-line sign-in is denied                               |
+| `grant-revoke`      | A command-line sign-in is revoked                              |
 | `elevation-approve` | An elevation is approved, or an approval is refused (outcome `forbidden` or `unauthenticated`) |
-| `elevation-deny`  | An elevation is denied                                         |
-| `elevation-end`   | An elevation is ended early, by the client or in the browser (one that runs out records nothing) |
-| `sign-in`         | A write request was refused before a route was matched (below), or the count of such refusals for an hour |
+| `elevation-deny`    | An elevation is denied                                         |
+| `elevation-end`     | An elevation is ended early, by the client or in the browser (one that runs out records nothing) |
+| `sign-in`           | A write request was refused before a route was matched (below), or the count of such refusals for an hour |
+
+Not recorded today when they succeed (a refused attempt is recorded, as `save` or `delete`, like any refused write):
+
+- Creating a page or fragment (`POST`): only later saves are
+- Uploading, replacing, renaming or deleting an asset, its language versions or its alt text (an upload is recorded only under strict mode; hooks that run still record `hook-fired`)
+- Publishing into the editing target with `POST /api/v1/fetch`
+- `gazetta publish` and other command-line commands: only the admin records events
 
 Recorded outcomes:
 
 | Outcome             | Meaning                                                                           |
 | ------------------- | --------------------------------------------------------------------------------- |
 | `success`           | The action completed                                                              |
-| `validation-failed` | Save rejected because validators flagged blocking issues                          |
-| `forbidden`         | Capability check denied the request (capability middleware, or a route's own gate) |
-| `unauthenticated`   | Upstream auth produced no principal; request rejected                             |
-| `write-failed`      | A publish didn't reach every item on that target; `metadata.failedItems` lists the items and why |
+| `validation-failed` | A save or publish was refused because validators flagged blocking issues          |
+| `forbidden`         | A write was refused by a capability check (capability middleware, or a route's own gate) |
+| `unauthenticated`   | A write came with no identity and was refused                                     |
+| `hook-cancelled`    | A `before*` hook threw, cancelling the save or publish (also on the `hook-fired` event) |
+| `timeout`           | A hook ran past its time limit (`hook-fired` events)                              |
+| `write-failed`      | A publish didn't reach every item on that target; `metadata.failedItems` lists the items and why. Also the second event when a write fails after strict mode recorded it |
+
+`forbidden` and `unauthenticated` are recorded for write attempts only (`edit:`, `delete:`, `archive:`, `publish:` and `restore:history` checks; an `archive:` refusal is recorded as `archive`). A refused read, such as a `403` from `GET /api/v1/audit`, isn't recorded.
 
 ### Refused sign-ins
 
@@ -90,10 +115,10 @@ Outcome is required on every event. Failure outcomes (`validation-failed`, `forb
 
 ## Where events live
 
-Per-target, under `.gazetta/audit/`:
+On the editing target (the first target with `editable: true`, the one the admin saves to), under `.gazetta/audit/`. Every event goes there, including publishes to other targets: a publish from `local` to `production` is recorded in `local`'s log, and `production` gets no `.gazetta/audit/` folder. The audit drawer and `GET /api/v1/audit` read that one log, whichever target is active in the admin, and the retention pruner runs on it. If the editing target's storage is public, the events go to the first target with private storage instead ([Where audit events for a public target go](#what-a-public-target-keeps)).
 
 ```text
-target-root/
+editing-target-root/        # for example targets/local/
 ├── pages/
 ├── fragments/
 └── .gazetta/
@@ -103,26 +128,31 @@ target-root/
         └── events-pod-def-456.jsonl
 ```
 
-One JSONL file **per admin instance**: on Cloud Run the revision id (`K_REVISION`) plus a random suffix, since every instance of a revision shares the revision id; elsewhere `os.hostname()` (the pod name on Kubernetes), or a random id when there's no hostname. On Cloud Run, an instance that restarts starts a new file. Multiple admin instances writing concurrently never collide because each owns its own file. The `GET /api/v1/audit` route aggregates across files.
+One JSONL file **per admin instance**: on Cloud Run the revision id (`K_REVISION`) plus a random suffix, since every instance of a revision shares the revision id; elsewhere `os.hostname()` (the pod name on Kubernetes), or 8 random hex characters when there's no hostname. On Cloud Run, an instance that restarts starts a new file. Multiple admin instances writing concurrently never collide because each owns its own file. The `GET /api/v1/audit` route aggregates across files.
 
 The `.gazetta/audit/` directory is gitignored — audit events are runtime state, not source.
 
 ## Where Gazetta keeps its own files, and when they're public
 
-Every target keeps Gazetta's own files in a `.gazetta/` folder in its storage, next to the published pages:
+Targets keep Gazetta's own files in their storage, next to the published pages: a `.gazetta/` folder, and manifests and sidecar files beside each page, fragment and asset:
 
-| Folder | What's in it | Why it matters |
-|---|---|---|
-| `.gazetta/audit/` | Who saved, published, deleted or restored what, and when | Actor IDs and email addresses, unless `actorPseudonym: 'sha256'` is set |
-| `.gazetta/history/` | Every past version of every page and fragment, and the bytes of replaced or deleted assets, for undo and rollback | Includes content and images you later removed or never meant to publish |
-| `.gazetta/review/` | Review state per page or fragment, and who approved it | Approvers' actor IDs |
-| `.gazetta/fragment-deps/`, `.gazetta/asset-refs/` | Which pages use which fragments and assets | The site's structure; low risk |
+| Files | Where | What's in them | Why it matters |
+|---|---|---|---|
+| `.gazetta/audit/` | The editing target only (or the first private target, see [Where events live](#where-events-live)) | Who saved, published, archived or restored what, and when | Actor IDs, email addresses and capabilities, unless `actorPseudonym: 'sha256'` is set |
+| `.gazetta/history/` | Every target with history on (the default for private storage) | Every past version of every page and fragment, and the bytes of replaced or deleted assets, for undo and rollback | Includes content and images you later removed or never meant to publish |
+| `.gazetta/review/` | Targets where content is reviewed | Review state per page or fragment, and who approved it | Approvers' actor IDs |
+| `.gazetta/publish-requests/` | The target a publish request comes from | Who asked to publish what | Actor IDs |
+| `.gazetta/auth/` | The editing target | Command-line sign-ins: who signed in, from which machine | Personal data |
+| `.gazetta/fragment-deps/`, `.gazetta/asset-refs/`, `.gazetta/alias-targets/`, `.gazetta/deps-of/` | Every private target | Which pages use which fragments and assets, and which archives redirect where | The site's structure; low risk |
+| `.gazetta/publish-generation` | Every target | A publish id the Cloudflare worker uses for its cache key | None |
+| `page.json`, `fragment.json`, `<name>.asset.json` and their language versions (`page.fr.json`, …) | Next to each page, fragment and asset on private targets | The content as edited, plus fields not meant for visitors: `reviewState`, `archived`, `aliasOf`, and on asset manifests `uploadedBy` | Unpublished fields and a person's identifier |
+| `.{hash}.hash`, `.pub-…` | Next to each published page and fragment, on every target | Content hashes, publish times and noindex flags | Low risk: the pages are already public |
 
 Visitors never need these files. Whether they *can* get them depends on how the target's storage reaches the web.
 
 ### Safe: Gazetta serves the site
 
-These read only pages, fragments, `sitemap.xml` and `robots.txt` from storage, so a request for `/.gazetta/…` gets a 404:
+These answer 404 for `/.gazetta/…`, for manifests and for the per-page sidecar files:
 
 - The Cloudflare worker (`cloudflareWorkersDeploy()`, see [`cloudflare.md`](cloudflare.md)), as long as the R2 bucket itself is private. If you turn on public access for the bucket (an `r2.dev` URL or a custom domain connected to the bucket), every object in it is served directly, without the worker, `.gazetta/` included.
 - `gazetta serve`, on any target type (static, ESI and dynamic)
@@ -195,13 +225,21 @@ local: { storage: filesystemStorage(), editable: true },
 
 Pick one, in this order of preference:
 
-1. **Block `/.gazetta/` at the host.** Return 404 for any path starting with `/.gazetta/`, using your host's access rules (bucket policy, CDN rule, or web-server config). In nginx:
+1. **Block Gazetta's files at the host.** Return 404 for any path with a segment starting with `.` (except `/.well-known/`), which covers `/.gazetta/` and the per-page sidecar files, and for the manifest names in the table above, using your host's access rules (bucket policy, CDN rule, or web-server config). In nginx:
 
    ```nginx
-   location ^~ /.gazetta/ {
+   location ~ /\.(?!well-known/) {
+       return 404;
+   }
+   location ~ /(page|fragment)(\.[^/]*)?\.json$ {
+       return 404;
+   }
+   location ~ \.asset(\.[^/]*)?\.json$ {
        return 404;
    }
    ```
+
+   Blocking only `/.gazetta/` keeps history and the audit log private, but leaves manifests (with review state and `uploadedBy`) and sidecar files downloadable.
 
    Then check it by requesting a file, not the folder, since some hosts refuse a folder but serve the files in it. `.gazetta/history/index.json` exists on every target with history on (the default) once something has been saved or published to it. Run it against every public URL the storage has, such as your site and an `r2.dev` URL:
 
@@ -217,7 +255,16 @@ Pick one, in this order of preference:
 
    JSON with a `revisions` list means the file is public. An HTML page means it isn't. To also check the audit log, do the same with one of the `events-*.jsonl` file names you see in your storage.
 
-2. **Don't upload it.** When you copy a filesystem target to a static host yourself, leave the folder out, for example `rsync -a --exclude '.gazetta/' ./dist/production/ host:/var/www/site/`. Gazetta still has its copy in the target folder, so undo and the audit log keep working.
+2. **Don't upload them.** When you copy a filesystem target to a static host yourself, leave Gazetta's files out, for example:
+
+   ```bash
+   rsync -a --include '/.well-known/' --exclude '.*' \
+     --exclude 'page.json' --exclude 'page.*.json' --exclude 'fragment.json' --exclude 'fragment.*.json' \
+     --exclude '*.asset.json' --exclude '*.asset.*.json' \
+     ./dist/production/ host:/var/www/site/
+   ```
+
+   `--exclude '.*'` leaves out `.gazetta/` and the sidecar files; the other patterns leave out manifests. Gazetta still has its copy in the target folder, so undo keeps working.
 
 3. **At least pseudonymise the audit log.** `actorPseudonym: 'sha256'` replaces actor IDs with salted hashes and drops email addresses (see [Pseudonymization](#pseudonymization)). This does **not** protect history: past versions of your pages are still readable. Only use it on its own if that's acceptable. To turn history off for a target instead, set `history: { enabled: false }`; that also removes undo and rollback there.
 
@@ -251,7 +298,7 @@ export default defineSite({
   // ...
   admin: {
     audit: {
-      provider: 'history',        // v1 only option (default; can omit)
+      provider: 'history',        // the only option today (default; can omit)
       strict: false,              // default — fail-open
       actorPseudonym: 'none',     // 'none' | 'sha256'
       recordSourceIp: 'none',     // 'none' | 'raw' | 'hashed' | 'truncated'
@@ -266,7 +313,7 @@ export default defineSite({
 })
 ```
 
-All fields are optional. Defaults: zero-config audit (history provider, no pseudonymization, no IP/UA recording, no retention).
+All fields are optional, `provider` included. Leaving the `admin.audit` block out gives the defaults: history provider, no pseudonymization, no IP or user-agent recording, no retention.
 
 ### Privacy posture
 
@@ -331,9 +378,14 @@ Salt rotation breaks historic correlation by design — rotate per security poli
 Audit retention is configurable independently from history retention because compliance regimes specify retention windows that don't match content history budgets:
 
 ```ts
-retention: {
-  events: 10000,        // max events kept; oldest evicted when exceeded
-  maxAgeMonths: 72,     // 6 years for HIPAA; null = no time limit
+admin: {
+  audit: {
+    provider: 'history',
+    retention: {
+      events: 10000,        // max events kept; oldest evicted when exceeded
+      maxAgeMonths: 72,     // 6 years for HIPAA; null = no time limit
+    },
+  },
 }
 ```
 
@@ -348,11 +400,11 @@ Set one or both:
 
 The pruner runs at admin boot + every 6 hours. Background work; never blocks operations. Pruner failures fail-open — audit just accumulates until the next successful run.
 
-Multi-instance correctness: per-instance files (`events-pod-A.jsonl`, `events-pod-B.jsonl`) prune independently with no coordination. The `events` cap is global across all files (oldest events anywhere lose).
+With several admin instances, each instance's pruner trims its own file (`events-pod-A.jsonl`) at any time. It trims another instance's file (`events-pod-B.jsonl`) only once nothing has been appended to it for 7 days, because a rewrite could otherwise drop an event that instance is writing. Instance names change whenever an instance restarts on Cloud Run, Kubernetes or Fly, so most files belong to instances that have stopped: those files are trimmed to both `events` and `maxAgeMonths` too, at most 7 days late, and deleted once a trim leaves them empty. Before trimming another instance's file the pruner reads it again and leaves it alone if it changed. The `events` cap counts events across all files (oldest events anywhere lose), but a file that had an event in the last 7 days is trimmed only by its own instance's pruner.
 
 ## Strict mode (compliance contexts)
 
-Default is **fail-open**: audit failures never block writes. Per [Universal Provider Requirement #5](../.claude/rules/design-plugins.md). Operator's monitoring catches the failure via structured logs.
+Default is **fail-open**: audit failures never block writes. Per [Universal Provider Requirement #5](../.claude/rules/design-plugins.md). Each failed write logs one JSON line to stderr with `"module": "admin-api.audit"`, naming the provider, the kind of failure and the reason and, when the request sent one, its `X-Request-Id`; never the event itself. Alert on that line to catch the failure.
 
 For HIPAA / SOC 2 contexts where "audit recording confirmed successful" is a hard prerequisite for the write to proceed:
 
@@ -381,7 +433,7 @@ This applies to page and fragment saves, publishes, and asset uploads. With `str
 
 ### Admin drawer
 
-Open the top-bar active-target menu → "View audit log". The drawer shows:
+Open the top-bar active-target menu → "View audit log". The drawer shows the editing target's log whichever target is active. It shows:
 
 - Filter controls (action / outcome / scope kind / actor)
 - Inline events list (newest first)
@@ -399,10 +451,10 @@ When the configured providers include both queryable (`history`) and external si
 
 ### `GET /api/v1/audit`
 
-Programmatic access. Same filter shape as the drawer:
+Programmatic access. Same filter shape as the drawer. Under `gazetta dev` and `gazetta admin` the admin is mounted at `/admin`, so the URL is `/admin/api/v1/audit`; send `Authorization: Bearer $GAZETTA_TOKEN` when `GAZETTA_TOKEN` is set. The route has no `target` filter: it reads the one log described in [Where events live](#where-events-live).
 
 ```text
-GET /api/v1/audit?action=save&outcome=success&scopeKind=page&scopeName=home&actor=alice&since=2026-05-01T00:00:00Z&until=2026-05-31T23:59:59Z&limit=100
+GET /admin/api/v1/audit?action=save&outcome=success&scopeKind=page&scopeName=home&actor=alice&since=2026-05-01T00:00:00Z&until=2026-05-31T23:59:59Z&limit=100
 ```
 
 Response:
@@ -443,18 +495,19 @@ This matches the design's "viewers don't see audit by default" rule. Operators w
 admin: {
   auth: {
     trust: 'cloudflare-access',
-    // ...
+    teamDomain: 'acme',
     roles: {
-      auditor: ['read:*', 'read:audit-log'],
+      auditor: { capabilities: ['read:*', 'read:audit-log'] },
     },
-    map: {
-      'gazetta-auditors': 'auditor',
+    roleMapping: {
+      claim: 'groups',
+      map: { 'gazetta-auditors': 'auditor' },
     },
   },
 }
 ```
 
-Custom role members in the upstream group `gazetta-auditors` get full read access including audit; without `read:audit-log` in their role's capability list, the drawer's API call returns 403.
+Members of the upstream group `gazetta-auditors` get full read access including audit; without `read:audit-log` in their role's capability list, the drawer's API call returns 403. The mapping only works when `claim` names the claim that carries the user's groups (see [Group-claim → role mapping](auth.md#group-claim-role-mapping)).
 
 ## Recommended deployment patterns
 
@@ -465,6 +518,7 @@ Out of the box. `history` provider, zero config, retention to taste.
 ```ts
 admin: {
   audit: {
+    provider: 'history',
     retention: { events: 10000 },
   },
 }
@@ -476,36 +530,21 @@ Per-instance JSONL files mean concurrent appenders never race. No coordination n
 
 ### Compliance: history + future external sink
 
-When external-sink providers ship (v2 — `HttpWebhookAuditProvider`, `FileAuditProvider`, `CloudWatchAuditProvider`, etc.), the recommended pattern is to run `history` AND your external sink as peers:
-
-```ts
-admin: {
-  audit: {
-    providers: [
-      'history',     // local copy; queryable via admin drawer
-      'cloudwatch',  // tamper-evident retention; SOC 2 / HIPAA satisfaction
-    ],
-    strict: false,   // or true for "audit confirmed before write proceeds"
-  },
-}
-```
-
-Best of both: in-admin browsability + external compliance posture. Until v2, run `history` and use your platform's storage backup for the `.gazetta/audit/` directory.
+External-sink providers (an HTTP webhook, a file, CloudWatch and others) aren't available yet. When they ship, the plan is to run `history` and the external sink side by side: the in-admin drawer keeps reading `history`, and the sink keeps a tamper-evident copy. Until then, run `history` and back up the `.gazetta/audit/` folder with your platform's storage backups.
 
 ## What audit doesn't cover
 
 Out of scope for v1:
 
 - **Read events** (every API GET) — compliance-tier; deferred until SOC 2 / HIPAA demand
-- **Hook firings** — lands when the hooks foundation ships
 - **External sink providers** (CloudWatch, Azure Monitor, syslog, OpenTelemetry, HTTP webhook, file) — v2 demand-driven
 - **Index sidecars** for sub-second queries at very large scale (>100K events) — kicks in when query latency p95 crosses 2 seconds
-- **`gazetta audit query` CLI** — lands with the validation Cut 5 CLI rewrite
-- **Right-to-be-forgotten scrub CLI** — same trigger
+- **A command-line query** (`gazetta audit query`) — not planned yet; use `GET /api/v1/audit`
+- **Right-to-be-forgotten scrub command** — not planned yet
 
 ## Tampering
 
-Audit log lives in target's writable storage; an admin with write access to the target storage can edit revisions. v1 accepts this; external-sink providers (v2) are the upgrade path for high-stakes operators who need tamper-evident logs.
+The audit log lives in the editing target's writable storage; anyone with write access to that storage can edit or delete the JSONL event files. v1 accepts this; external-sink providers (v2) are the upgrade path for high-stakes operators who need tamper-evident logs.
 
 ## Reference
 

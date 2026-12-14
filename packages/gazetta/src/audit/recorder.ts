@@ -64,7 +64,13 @@ export interface AuditFailureLog {
  * narrow on purpose — operator's log-shipping pipeline can't
  * accidentally surface PII via the audit failure path.
  */
-export type AuditFailureLogger = (entry: AuditFailureLog) => void
+export type AuditFailureLogger = (entry: AuditFailureLog, context?: AuditFailureContext) => void
+
+/** Where the failed write came from; only what helps correlate it with other logs. */
+export interface AuditFailureContext {
+  /** The request's `X-Request-Id`, when it sent one. */
+  requestId?: string
+}
 
 export interface RecordToAllOptions {
   /** Providers to fan out to. Order doesn't matter (parallel). */

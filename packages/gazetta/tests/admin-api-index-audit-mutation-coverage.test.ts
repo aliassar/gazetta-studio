@@ -399,6 +399,31 @@ describe('Cluster B — AuditConfigurationError on invalid admin.audit block (li
   })
 })
 
+describe('admin.audit without provider', () => {
+  it('boots with the history provider when the block omits provider, as docs/audit.md allows', () => {
+    const source = createSourceContext({
+      storage: memoryStorage(),
+      siteDir: '',
+      projectSiteDir: '/test-project',
+      manifest: {
+        name: 'test-site',
+        targets: {},
+        admin: { audit: { retention: { events: 10000 } } },
+      },
+    })
+
+    expect(() =>
+      createAdminApp({
+        source,
+        siteDir: '/test-project',
+        templatesDir: '/test-project/templates',
+        disableCacheStatsLogger: true,
+        disableAuditRetentionPruner: true,
+      }),
+    ).not.toThrow()
+  })
+})
+
 describe('Cluster C — sha256 pseudonymization salt required (lines 372–374)', () => {
   it('throws with a descriptive message when actorPseudonym: sha256 is set without the salt env var', () => {
     // Kills:

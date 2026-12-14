@@ -114,7 +114,7 @@ describe('pruneAuditEvents racing record (#1414)', () => {
     }
     const provider = createHistoryAuditProvider({ storage: gated, instance: 'inst-1' })
 
-    const prunePromise = pruneAuditEvents(gated, { events: 3 })
+    const prunePromise = pruneAuditEvents(gated, { events: 3 }, { instance: 'inst-1' })
     await new Promise(resolve => setImmediate(resolve))
     const appends = Promise.all(
       Array.from({ length: 10 }, (_, i) => provider.record(event({ timestamp: `2026-05-07T15:00:0${i}Z` }))),

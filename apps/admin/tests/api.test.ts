@@ -11,7 +11,7 @@ const starterContentDir = resolve(projectSiteDir, 'targets/local')
 const templatesDir = resolve(import.meta.dirname, '../../../examples/starter/templates')
 // The write/archive/purge tests mutate content, so each run works on its own
 // copy of the starter target: a crashed or concurrent run can't leave the
-// repo fixture dirty or collide on the fixed `.test-*` names (rule 26).
+// repo fixture dirty or collide on the fixed `test-*` names (rule 26).
 let contentDir: string
 let app: Hono
 
@@ -210,22 +210,23 @@ describe('POST /preview/*', () => {
 
 describe('PUT /api/v1/pages/:name', () => {
   beforeAll(async () => {
-    await app.request('/api/v1/pages', {
+    const created = await app.request('/api/v1/pages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.test-put-page', route: '/.test-put-page', template: 'page-default' }),
+      body: JSON.stringify({ name: 'test-put-page', route: '/test-put-page', template: 'page-default' }),
     })
+    expect(created.status).toBe(200)
   })
 
   it('updates page content', async () => {
-    const res = await app.request('/api/v1/pages/.test-put-page', {
+    const res = await app.request('/api/v1/pages/test-put-page', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content: { title: 'Updated' } }),
     })
     expect(res.status).toBe(200)
 
-    const { body } = await get('/api/v1/pages/.test-put-page')
+    const { body } = await get('/api/v1/pages/test-put-page')
     expect(body.content.title).toBe('Updated')
   })
 
@@ -241,22 +242,23 @@ describe('PUT /api/v1/pages/:name', () => {
 
 describe('PUT /api/v1/fragments/:name', () => {
   beforeAll(async () => {
-    await app.request('/api/v1/fragments', {
+    const created = await app.request('/api/v1/fragments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.test-put-frag', template: 'footer-layout' }),
+      body: JSON.stringify({ name: 'test-put-frag', template: 'footer-layout' }),
     })
+    expect(created.status).toBe(200)
   })
 
   it('updates fragment content', async () => {
-    const res = await app.request('/api/v1/fragments/.test-put-frag', {
+    const res = await app.request('/api/v1/fragments/test-put-frag', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content: { brand: 'Updated' } }),
     })
     expect(res.status).toBe(200)
 
-    const { body } = await get('/api/v1/fragments/.test-put-frag')
+    const { body } = await get('/api/v1/fragments/test-put-frag')
     expect(body.content.brand).toBe('Updated')
   })
 
@@ -275,7 +277,7 @@ describe('POST /api/v1/pages (create)', () => {
     const res = await app.request('/api/v1/pages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.test-page', route: '/.test-page', template: 'page-default' }),
+      body: JSON.stringify({ name: 'test-page', route: '/test-page', template: 'page-default' }),
     })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { ok: boolean }
@@ -283,14 +285,14 @@ describe('POST /api/v1/pages (create)', () => {
 
     // Verify it appears in the list
     const { body: pages } = await get('/api/v1/pages')
-    expect(pages.some((p: { name: string }) => p.name === '.test-page')).toBe(true)
+    expect(pages.some((p: { name: string }) => p.name === 'test-page')).toBe(true)
   })
 
   it('creates a nested page', async () => {
     const res = await app.request('/api/v1/pages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.test-nested/intro', route: '/.test-nested/intro', template: 'page-default' }),
+      body: JSON.stringify({ name: 'test-nested/intro', route: '/test-nested/intro', template: 'page-default' }),
     })
     expect(res.status).toBe(200)
   })
@@ -299,7 +301,7 @@ describe('POST /api/v1/pages (create)', () => {
     const res = await app.request('/api/v1/pages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.test-page', route: '/.test-page', template: 'page-default' }),
+      body: JSON.stringify({ name: 'test-page', route: '/test-page', template: 'page-default' }),
     })
     expect(res.status).toBe(409)
   })
@@ -356,21 +358,21 @@ describe('POST /api/v1/fragments (create)', () => {
     const res = await app.request('/api/v1/fragments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.test-frag', template: 'footer-layout' }),
+      body: JSON.stringify({ name: 'test-frag', template: 'footer-layout' }),
     })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { ok: boolean }
     expect(body.ok).toBe(true)
 
     const { body: frags } = await get('/api/v1/fragments')
-    expect(frags.some((f: { name: string }) => f.name === '.test-frag')).toBe(true)
+    expect(frags.some((f: { name: string }) => f.name === 'test-frag')).toBe(true)
   })
 
   it('rejects duplicate fragment', async () => {
     const res = await app.request('/api/v1/fragments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: '.test-frag', template: 'footer-layout' }),
+      body: JSON.stringify({ name: 'test-frag', template: 'footer-layout' }),
     })
     expect(res.status).toBe(409)
   })

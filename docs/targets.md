@@ -83,6 +83,8 @@ To see what each target keeps and can do, open "About this target" in the admin'
 
 Per-target history powers undo and rollback. The default keeps the 50 most recent revisions; raise it with `history: { retention: 100 }` (values of 0 or less keep 1). Disable history entirely with `history: { enabled: false }` for targets where the storage cost isn't worth it, such as ephemeral CI previews. Public-storage targets keep no history.
 
+History blobs are managed by Gazetta. Do not edit, delete, expire, or restrict access to them outside Gazetta while a revision may still reference them. A save or publish reuses unchanged blobs by hash without checking their contents or availability. If an old blob is missing or unreadable, the error appears when an operation needs its bytes, such as undo or rollback, rather than during an unrelated edit. The first revision still scans the target's existing content.
+
 ## `siteUrl`
 
 The target's public base URL, for example `https://example.com`. Publish uses it for the sitemap, robots.txt and locale alternate links; `gazetta deploy` derives a worker's route binding from it; and a Cloudflare cache purge auto-detects the zone from it.

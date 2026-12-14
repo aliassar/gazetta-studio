@@ -2,6 +2,8 @@
 
 Pages define routes; fragments share components between pages. This guide covers their manifests, dynamic routes, translations, custom 404 pages and on-disk layout. For template code, see [Templates](./templates.md).
 
+Use a hyphen in names such as `promo-v2`. Page and fragment names can't contain a dot (`.`) because Gazetta uses dots to represent slashes in references. This rule also applies to both names in a manual redirect.
+
 ## Pages
 
 A page is a folder with a `page.json` manifest under the editing target's `pages/` root, which `init` sets to `sites/main/targets/local/pages/`. The route is derived from the folder path - `pages/about/` becomes `/about`, and `pages/home/` is served at `/`:
