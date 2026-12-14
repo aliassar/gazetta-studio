@@ -20,7 +20,7 @@
     "@tanstack/vue-query": "^5.108.7",
     "@vueuse/core": "^15.1.0",
     "gazetta": "*",
-    "hono": "^4.13.23",
+    "hono": "^4.13.24",
     "idb": "^8.0.4",
     "morphdom": "^2.7.8",
     "pinia": "^4.1.0",
