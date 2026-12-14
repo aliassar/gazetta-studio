@@ -30,6 +30,11 @@ updates:
       # migration, not a bump; drop this once that's planned.
       - dependency-name: "typescript"
         versions: [">=7"]
+      # @modelcontextprotocol/sdk (tools/mcp-dev) still depends on Hono ^4,
+      # so Hono 5 installs a second copy and @hono/zod-openapi type-checks
+      # against the wrong one (#2035). Drop this once the SDK accepts Hono 5.
+      - dependency-name: "hono"
+        versions: [">=5"]
     open-pull-requests-limit: 10
 
   - package-ecosystem: github-actions
