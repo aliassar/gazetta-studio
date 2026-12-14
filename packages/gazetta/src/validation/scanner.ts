@@ -370,7 +370,9 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       // changed. Re-check every page; only route-reading validators miss
       // the cache. Fragments are left out: they have no rendered links.
       const live = new Set<string>()
-      for (const entry of allPageEntries(site)) {
+      const pageEntries = allPageEntries(site)
+      await assets.prefetch(pageEntries.flatMap(e => [...collectAssetRefs(e.page)]))
+      for (const entry of pageEntries) {
         const item = savedItemFor('page', entry.name, entry.page.dir, entry.locale)
         live.add(item.itemPath)
         if (done.has(item.itemPath)) continue
