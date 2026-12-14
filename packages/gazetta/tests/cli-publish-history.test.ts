@@ -88,7 +88,8 @@ import { defineSite, filesystemStorage } from 'gazetta'
 
 const staging = filesystemStorage({ path: './dist/staging' })
 function trace(path: string) {
-  if (/[/\\]history[/\\]objects(?:[/\\]|$)/.test(path)) appendFileSync(${JSON.stringify(logPath)}, path + '\n')
+  const key = path.replaceAll('\\', '/')
+  if (/^\.gazetta\/history\/objects(?:\/|$)/.test(key)) appendFileSync(${JSON.stringify(logPath)}, key + '\n')
 }
 export default defineSite({
   name: 'History',
@@ -143,9 +144,12 @@ export default defineSite({
     expect(undo?.operation).toBe('rollback')
     const restored = await history.readRevision(undo!.id)
     expect(restored.restoredFrom).toBe(previous!.id)
-    expect(restored.snapshot).toEqual((await history.readRevision(previous!.id)).snapshot)
-    // Undo needs the old bytes, so it also confirms the trace was active.
-    expect(await readFile(logPath, 'utf8')).toContain('/history/objects/')
+    const priorSnapshot = (await history.readRevision(previous!.id)).snapshot
+    expect(restored.snapshot).toEqual(priorSnapshot)
+    // Undo must read this exact blob, confirming the trace was active.
+    const beforeHash = priorSnapshot[path]!
+    const trace = (await readFile(logPath, 'utf8')).trimEnd().split('\n')
+    expect(trace).toContain('.gazetta/history/objects/' + beforeHash.slice(0, 2) + '/' + beforeHash.slice(2))
   })
 
   it('writes manifests to the target, lists a publish revision, and undo restores the pre-publish manifest', async () => {

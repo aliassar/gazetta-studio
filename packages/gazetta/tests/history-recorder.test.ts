@@ -15,6 +15,8 @@ import { recordWrite } from '../src/history-recorder.js'
 import { markElevated, runWithOrigin } from '../src/request-origin.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
 
+const isHistoryObjectPath = (path: string) => /^\.gazetta\/history\/objects(?:\/|$)/.test(path.replaceAll('\\', '/'))
+
 // memoryStorage now imported from _helpers — all storage mocks share
 // one canonical impl that satisfies the full StorageProvider contract.
 
@@ -353,9 +355,9 @@ describe('recordWrite', () => {
       })
 
       expect(readBytes).not.toHaveBeenCalled()
-      expect(readDir.mock.calls.filter(([path]) => path.includes('/objects'))).toHaveLength(0)
+      expect(readDir.mock.calls.filter(([path]) => isHistoryObjectPath(path))).toHaveLength(0)
       // Only supplied final contents need individual dedup checks.
-      expect(exists.mock.calls.filter(([path]) => path.includes('/objects/'))).toHaveLength(3)
+      expect(exists.mock.calls.filter(([path]) => isHistoryObjectPath(path))).toHaveLength(3)
       expect(writeBytes).toHaveBeenCalledTimes(2)
       expect(rev.items).toEqual(['café', 'copy', 'edit', 'edit', 'remove'])
       expect(rev.created).toEqual(['copy'])
@@ -577,7 +579,7 @@ describe('recordWrite', () => {
     const history = createHistoryProvider({ storage })
     const readDir = storage.readDir
     const list = vi.spyOn(storage, 'readDir').mockImplementation(path => {
-      if (path.includes('/objects')) return Promise.reject(new Error('LIST denied'))
+      if (isHistoryObjectPath(path)) return Promise.reject(new Error('LIST denied'))
       return readDir(path)
     })
     const before = await history.recordRevision({ operation: 'save', items: new Map([['keep', 'original']]) })
@@ -587,7 +589,7 @@ describe('recordWrite', () => {
       operation: 'save',
       items: [{ path: 'new', content: 'updated' }],
     })
-    expect(list.mock.calls.every(([path]) => !path.includes('/objects'))).toBe(true)
+    expect(list.mock.calls.every(([path]) => !isHistoryObjectPath(path))).toBe(true)
     expect((await history.readRevision(after.id)).snapshot.keep).toBe(
       (await history.readRevision(before.id)).snapshot.keep,
     )
