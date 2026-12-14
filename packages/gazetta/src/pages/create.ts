@@ -30,6 +30,7 @@
 
 import { join } from 'node:path'
 import {
+  createsNewItem,
   resolveArchivedNameConflict,
   type ArchivedNameConflictMode,
   type ArchivedNameConflictResult,
@@ -38,6 +39,7 @@ import type { SourceContext } from '../admin-api/source-context.js'
 import { rebuildAssetRefs, type ItemRef } from '../assets/asset-deps.js'
 import { rebuildFragmentDeps } from '../fragment-deps.js'
 import { isManualRedirectArchive } from '../archive-helpers.js'
+import { canEncodeRefName } from '../item-name.js'
 import { loadSiteFromSource } from '../admin-api/source-context.js'
 import type { PageManifest } from '../types.js'
 import type { SaveAuditRecorder, SavePrincipal } from '../manifest-save.js'
@@ -126,6 +128,7 @@ export type CreatePageResult =
   | CreatePageArchivedConflict
   | CreatePageInvalidMode
   | CreatePageRedirectRestore
+  | { readonly ok: false; readonly code: 'DOTTED_NAME' }
 
 /**
  * Create a Page. Wraps the conflict-resolution decision tree + the
@@ -138,8 +141,10 @@ export async function createPage(input: CreatePageInput): Promise<CreatePageResu
   const pageDir = source.contentRoot.path('pages', name)
   const manifestPath = join(pageDir, 'page.json')
 
-  // Conflict path — manifest already exists at the target name.
-  if (await storage.exists(manifestPath)) {
+  const exists = await storage.exists(manifestPath)
+  if (createsNewItem(exists, onConflict) && !canEncodeRefName(name)) return { ok: false, code: 'DOTTED_NAME' }
+
+  if (exists) {
     const site = await loadSiteFromSource(source)
     const existing = site.pages.get(name)
     const isArchived = existing?.archived === true

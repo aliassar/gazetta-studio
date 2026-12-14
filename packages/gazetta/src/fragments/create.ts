@@ -19,6 +19,7 @@
 
 import { join } from 'node:path'
 import {
+  createsNewItem,
   resolveArchivedNameConflict,
   type ArchivedNameConflictMode,
   type ArchivedNameConflictResult,
@@ -28,6 +29,7 @@ import { loadSiteFromSource } from '../admin-api/source-context.js'
 import { rebuildAssetRefs, type ItemRef } from '../assets/asset-deps.js'
 import { rebuildFragmentDeps } from '../fragment-deps.js'
 import { isManualRedirectArchive } from '../archive-helpers.js'
+import { canEncodeRefName } from '../item-name.js'
 import type { FragmentManifest } from '../types.js'
 import type { SaveAuditRecorder, SavePrincipal } from '../manifest-save.js'
 import { recordSave } from '../history-recorder.js'
@@ -93,6 +95,7 @@ export type CreateFragmentResult =
   | CreateFragmentArchivedConflict
   | CreateFragmentInvalidMode
   | CreateFragmentRedirectRestore
+  | { readonly ok: false; readonly code: 'DOTTED_NAME' }
 
 /**
  * Create a Fragment. Wraps the conflict-resolution decision tree +
@@ -105,7 +108,10 @@ export async function createFragment(input: CreateFragmentInput): Promise<Create
   const fragDir = source.contentRoot.path('fragments', name)
   const manifestPath = join(fragDir, 'fragment.json')
 
-  if (await storage.exists(manifestPath)) {
+  const exists = await storage.exists(manifestPath)
+  if (createsNewItem(exists, onConflict) && !canEncodeRefName(name)) return { ok: false, code: 'DOTTED_NAME' }
+
+  if (exists) {
     const site = await loadSiteFromSource(source)
     const existing = site.fragments.get(name)
     const isArchived = existing?.archived === true

@@ -42,6 +42,14 @@ import { recordSave } from '../history-recorder.js'
 export type ArchivedNameConflictMode = 'restore' | 'replace' | 'moveAside'
 const ARCHIVED_NAME_CONFLICT_MODES: ReadonlySet<ArchivedNameConflictMode> = new Set(['restore', 'replace', 'moveAside'])
 
+/**
+ * A restore reuses an existing name. With no archive, even a request
+ * with onConflict=restore creates a new item and needs a valid new name.
+ */
+export function createsNewItem(exists: boolean, onConflict?: string): boolean {
+  return !exists || onConflict === 'replace' || onConflict === 'moveAside'
+}
+
 export type ArchivedNameConflictResult =
   | { kind: 'restored' }
   | { kind: 'redirect-restore' }

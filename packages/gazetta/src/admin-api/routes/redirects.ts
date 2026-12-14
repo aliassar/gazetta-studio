@@ -43,6 +43,7 @@ import { recordSave, recordWrite } from '../../history-recorder.js'
 import { requireCapability } from '../middleware/capability.js'
 import { requireEditableTarget } from '../middleware/editable-target.js'
 import { lookupManifest } from '../lookup-manifest.js'
+import { createsNewItem } from '../archived-name-conflict.js'
 import { problem } from '../problem.js'
 import { apiApp, json, problems } from '../openapi.js'
 import { bodyFailure, jsonBody } from '../route-input.js'
@@ -60,7 +61,12 @@ import {
   CreateRedirectResponseSchema,
 } from '../schemas/redirects.js'
 import type { ComponentManifest, FragmentManifest, PageManifest } from '../../types.js'
-import { isSafeItemName, UNSAFE_ITEM_NAME_MESSAGE } from '../../item-name.js'
+import {
+  canEncodeRefName,
+  DOTTED_ITEM_NAME_MESSAGE,
+  isSafeItemName,
+  UNSAFE_ITEM_NAME_MESSAGE,
+} from '../../item-name.js'
 
 type RedirectKind = 'page' | 'fragment'
 
@@ -213,8 +219,10 @@ async function handleCreateRedirect(
   const onConflict = input.onConflict
   // `to` must resolve to a live item of the same kind. `restore` ignores
   // `to`, and with no `onConflict` the author is asked first.
-  const writesRedirect =
-    !(existing && existing.archived === true) || onConflict === 'replace' || onConflict === 'moveAside'
+  const writesRedirect = createsNewItem(!!existing, onConflict)
+  if (writesRedirect && (!canEncodeRefName(from) || !canEncodeRefName(to))) {
+    return problem(c, 400, 'INVALID', DOTTED_ITEM_NAME_MESSAGE)
+  }
   const aliasTarget = lookupManifest(site, binding.kind, to)
   if (writesRedirect && (!aliasTarget || aliasTarget.archived === true)) {
     return problem(

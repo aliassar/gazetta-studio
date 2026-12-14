@@ -60,6 +60,7 @@ import type { Context } from 'hono'
 import { join } from 'node:path'
 import type { SourceContextResolver } from '../source-context.js'
 import type { Site } from '../../site-loader.js'
+import { canEncodeRefName, DOTTED_ITEM_NAME_MESSAGE } from '../../item-name.js'
 import { findArchivesAliasingInSite, findFragmentUsersInSite } from '../../site-users.js'
 import { loadSiteFromSource } from '../source-context.js'
 import type { SourceContext } from '../source-context.js'
@@ -201,6 +202,8 @@ async function handleRename(
     }
     return c.json(response, 200)
   }
+
+  if (!canEncodeRefName(toName)) return problem(c, 400, 'BAD_REQUEST', DOTTED_ITEM_NAME_MESSAGE)
 
   // Look up the source manifest.
   const fromManifest = lookupManifest(site, handle.scopeKind, fromName)

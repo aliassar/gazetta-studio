@@ -36,6 +36,7 @@ import { buildHookContext, dispatchAfterLoad, type HookRegistry } from '../../ho
 import { makeAuditFiringEmitter } from '../hook-audit-emitter.js'
 import { FragmentNotFoundError, InvalidLocaleError, saveFragment } from '../../fragments/save.js'
 import { createFragment } from '../../fragments/create.js'
+import { DOTTED_ITEM_NAME_MESSAGE } from '../../item-name.js'
 import { REDIRECT_RESTORE_MESSAGE } from '../../archive-helpers.js'
 
 export interface FragmentRoutesOptions {
@@ -147,6 +148,7 @@ export function fragmentRoutes(
           200,
         )
       }
+      if (result.code === 'DOTTED_NAME') return problem(c, 400, 'BAD_REQUEST', DOTTED_ITEM_NAME_MESSAGE)
       if (result.code === 'LIVE_CONFLICT') {
         return problem(c, 409, 'LIVE_CONFLICT', `Fragment "${result.name}" already exists`)
       }
