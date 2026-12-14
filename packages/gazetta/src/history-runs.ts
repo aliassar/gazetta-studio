@@ -44,7 +44,7 @@ export function runItemName(path: string): string | null {
 export interface RunIndex {
   /** Record that `revisionId` belongs to `runId` and wrote `paths`. */
   record(runId: string, revisionId: string, paths: readonly string[]): Promise<void>
-  /** Encoded items the run touched, sorted. */
+  /** Encoded items the run touched, sorted and unique. */
   listItems(runId: string): Promise<string[]>
   /** Revision ids the run wrote, unsorted. */
   listRevisions(runId: string): Promise<string[]>
@@ -85,9 +85,10 @@ export function createRunIndex(storage: StorageProvider, historyRoot: string): R
       await touch(`${run}/revisions`, revisionId)
     },
     async listItems(runId) {
-      return (await names(`${runPath(runId)}/items`))
-        .map(name => name.replace(/^([^.@]+)@(.+)@([^@]+)$/, '$1.$2:$3'))
-        .sort()
+      const files = await names(`${runPath(runId)}/items`)
+      const items = files.map(name => name.replace(/^([^.@]+)@(.+)@([^@]+)$/, '$1.$2:$3'))
+      // Both filename spellings can represent the same item.
+      return [...new Set(items)].sort()
     },
     async listRevisions(runId) {
       return names(`${runPath(runId)}/revisions`)

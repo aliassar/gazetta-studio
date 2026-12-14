@@ -87,6 +87,22 @@ describe('the run index', () => {
     expect(await index.listItems('r1')).toEqual([`pages.${name}`, `pages.${long}:fr`])
   })
 
+  it('lists old and new markers for the same item only once', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    const itemsDir = `${ROOT}/runs/r1/items`
+    storage.seed({ [`${itemsDir}/pages.home:fr`]: '', [`${itemsDir}/fragments.header:ar`]: '' })
+    await index.record('r1', 'rev-1-1-aaaaaaaa', ['pages/home/page.fr.json', 'pages/home@fr/page.json'])
+
+    expect(await index.listItems('r1')).toEqual(['fragments.header:ar', 'pages.home:fr', 'pages.home@fr'])
+    expect((await storage.readDir(itemsDir)).map(e => e.name).sort()).toEqual([
+      'fragments.header:ar',
+      'pages.home:fr',
+      'pages.home@fr',
+      'pages@home@fr',
+    ])
+  })
+
   it('two instances writing the same entries leave one file each, without errors', async () => {
     const storage = memoryStorage()
     const a = createRunIndex(storage, ROOT)
