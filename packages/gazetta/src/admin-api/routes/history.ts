@@ -29,6 +29,7 @@ import type { AuditEnv } from '../middleware/audit.js'
 import { problem, problemFrom } from '../problem.js'
 import type { ErrorCode } from '../schemas/error.js'
 import { apiApp, json, problems } from '../openapi.js'
+import type { ValidationScanner } from '../../validation/scanner.js'
 import {
   HistoryListQuerySchema,
   HistoryRestoreQuerySchema,
@@ -73,12 +74,40 @@ const restoreHistory = createRoute({
   },
 })
 
+export interface HistoryRoutesOptions {
+  /** Told to rescan after an undo or restore on the source (#2038). */
+  scanner?: ValidationScanner | null
+}
+
 export function historyRoutes(
   resolve: SourceContextResolver,
   preInitTargets?: Map<string, StorageProvider>,
   targetConfigs?: Record<string, TargetConfig>,
+  opts: HistoryRoutesOptions = {},
 ) {
   const app = apiApp<AuditEnv>()
+  const scanner = opts.scanner ?? null
+
+  /**
+   * A restore on the source rewrites the manifests the admin lists and the
+   * scanner checks. It can bring items back or remove them, and only the full
+   * walk drops the issues of items that no longer exist, so the scanner
+   * rescans the whole site. Other targets share no cache or scanner with the
+   * source, and a restore that changed nothing needs no rescan.
+   */
+  async function afterRestore(
+    source: Awaited<ReturnType<SourceContextResolver>>,
+    targetName: string,
+    changedItems: readonly string[],
+  ): Promise<void> {
+    if (targetName !== source.targetName) return
+    await Promise.all([source.cache.invalidatePrefix('pages:'), source.cache.invalidatePrefix('fragments:')])
+    if (scanner && changedItems.length > 0) {
+      void scanner.rescan({ kind: 'full' }).catch(err => {
+        console.error('[validation] rescan after restore failed:', err)
+      })
+    }
+  }
 
   let targets: Map<string, StorageProvider> | null = preInitTargets ?? null
   let targetsInitPromise: Promise<Map<string, StorageProvider>> | null = null
@@ -186,12 +215,7 @@ export function historyRoutes(
       flattenStaticPages: getType(config) === 'static' && !isEditable(config),
       siteManifest: source.manifest,
     })
-    // Restoring on the source target rewrites the manifests we summarize
-    // through `/api/pages` and `/api/fragments`. Other targets share no
-    // cache with this source so they're untouched.
-    if (targetName === source.targetName) {
-      await Promise.all([source.cache.invalidatePrefix('pages:'), source.cache.invalidatePrefix('fragments:')])
-    }
+    await afterRestore(source, targetName, restored.items)
     await c.var.audit.record({
       action: 'restore',
       outcome: 'success',
@@ -221,9 +245,7 @@ export function historyRoutes(
         flattenStaticPages: getType(config) === 'static' && !isEditable(config),
         siteManifest: source.manifest,
       })
-      if (targetName === source.targetName) {
-        await Promise.all([source.cache.invalidatePrefix('pages:'), source.cache.invalidatePrefix('fragments:')])
-      }
+      await afterRestore(source, targetName, restored.items)
       await c.var.audit.record({
         action: 'restore',
         outcome: 'success',
