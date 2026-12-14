@@ -95,7 +95,7 @@ An **Undo** action after a save or in a successful publish result restores the r
 
 **On a publish destination today, Undo and Restore bring back the content manifests but do not re-render the published output. Visitors keep seeing the same rendered pages.** Do not use destination undo as a way to take a visible publish back. Re-rendering and related publish-undo behavior are tracked in [#1092](https://github.com/gazetta-studio/gazetta-studio/issues/1092); that planned behavior is not shipped here.
 
-On the editing source, restoring manifests changes the content the admin reloads. Restores are forward-only: they add a new rollback revision rather than deleting history. Restoring to an older revision is also called rollback.
+On the editing source, restoring manifests changes the content the admin reloads. Restores are forward-only: they add a new rollback revision rather than deleting history. Restoring to an older revision is also called rollback. After an undo or restore on the editing source, Site health checks the whole site again, so its list matches the restored content.
 
 ### History from the CLI
 
