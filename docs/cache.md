@@ -19,11 +19,12 @@ The admin keeps four kinds of entries in its cache:
 |---|---|---|
 | `GET /api/v1/pages` summary | `pages:summary:target:<target>` | see the table below |
 | `GET /api/v1/fragments` summary | `fragments:summary:target:<target>` | see the table below |
-| Background scanner results for one page or fragment | `validation:<kind>:<item>:<hash>` | never invalidated; the LRU evicts it |
+| Background scanner results for one page or fragment | `validation:<kind>:<item>:<hash>`, with `:routes:<fingerprint>` added for validators that read the site's routes | never invalidated; the LRU evicts it |
 | A page rendered for the scanner and the publish audit | `render-for-analysis:page:<name>:<locale>:<theme>:<hash>` | never invalidated; the LRU evicts it |
 
-The last two are keyed by a hash of the content, so an edit makes a new
-key instead of invalidating the old one. They count toward `size`,
+The last two are keyed by a hash of what they were built from (for a
+rendered page, its content and the templates, fragments and assets it
+uses), so an edit makes a new key instead of invalidating the old one. They count toward `size`,
 `maxEntries` and `maxBytes` like the summaries.
 
 The summaries are cleared when the admin itself writes to that target:
@@ -42,7 +43,8 @@ The summaries are cleared when the admin itself writes to that target:
 | Create a redirect for a fragment | yes | yes |
 | Undo or roll back history on the editing target | yes | yes |
 | Publish from the admin into a target (that target's summaries) | yes | yes |
-| In `gazetta dev`, any `.json` or `.yaml` file changing in the site folder (every target's summaries) | yes | yes |
+| In `gazetta dev`, any `.json` or `.yaml` file changing in the site folder outside `.gazetta/` (every target's summaries) | yes | yes |
+| In `gazetta dev`, `site.config.ts` (or `.js`, `.mjs`) changing (every target's summaries) | yes | yes |
 
 Detail endpoints (`GET /api/v1/pages/:name`, `GET /api/v1/fragments/:name`)
 read from disk per request — caching them adds invalidation surface
@@ -54,7 +56,8 @@ Only `gazetta dev` watches the site folder. When `gazetta admin` is
 running and something else changes a target (a `gazetta publish` from
 CI or another terminal, a `git pull`, a file edited by hand), the
 admin's page and fragment lists for that target stay as they were until
-the admin restarts or the admin itself writes to that target.
+the admin restarts, one of the admin's writes above clears that list,
+or the cache evicts the entry.
 
 ## Default: `memoryCache()`
 
@@ -164,8 +167,8 @@ keys.
 
 The admin is mounted at `/admin` by `gazetta dev` and `gazetta admin`,
 so its API routes start with `/admin/api/v1`. Both monitoring routes
-need the `configure:site` capability, which only the `admin` role has
-(see [auth](auth.md)).
+need the `configure:site` capability. Of the built-in roles only `admin`
+has it; a custom role can be granted it (see [auth](auth.md)).
 
 ### On-demand snapshot
 
