@@ -76,11 +76,18 @@ export function createRunIndex(storage: StorageProvider, historyRoot: string): R
     async record(runId, revisionId, paths) {
       const run = runPath(runId)
       const items = new Set(paths.map(runItemName).filter((n): n is string => n !== null))
-      for (const item of items) await touch(`${run}/items`, item)
+      // NTFS reserves ':'. Store pages.home:fr as pages@home@fr, the same length.
+      // Plain names keep the dot after the kind. Only the name can contain '@'.
+      for (const item of items) {
+        const file = item.replace(/^([^.]+)\.([^:]+):([^:@]+)$/, '$1@$2@$3')
+        await touch(`${run}/items`, file)
+      }
       await touch(`${run}/revisions`, revisionId)
     },
     async listItems(runId) {
-      return (await names(`${runPath(runId)}/items`)).sort()
+      return (await names(`${runPath(runId)}/items`))
+        .map(name => name.replace(/^([^.@]+)@(.+)@([^@]+)$/, '$1.$2:$3'))
+        .sort()
     },
     async listRevisions(runId) {
       return names(`${runPath(runId)}/revisions`)
