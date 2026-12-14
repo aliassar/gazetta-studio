@@ -5,6 +5,8 @@
  * issues as well as a page's.
  */
 import { describe, expect, it } from 'vitest'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createMemoryCache } from '../src/cache/memory.js'
 import { createContentRoot } from '../src/content-root.js'
 import { createFilesystemProvider } from '../src/providers/filesystem.js'
@@ -12,6 +14,8 @@ import { allFragmentEntries, allPageEntries, loadSite, type Site } from '../src/
 import { createValidatorRegistry } from '../src/validation/registry.js'
 import { createValidationScanner } from '../src/validation/scanner.js'
 import type { Validator } from '../src/validation/types.js'
+import { altRequired } from '../src/validation/validators/alt-required.js'
+import type { FragmentManifest } from '../src/types.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
 import { starterManifest, starterTargetDir, starterTemplatesDir } from './_helpers/starter.js'
 
@@ -67,4 +71,48 @@ describe('rescan after an asset change', () => {
     ])
     expect(seen).toEqual(expected)
   }, 30_000)
+})
+
+describe('an asset edit reaches the issues of the items that use it', () => {
+  const templatesDir = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/templates-altreq')
+
+  /** A fragment, in the default language and French, showing `sunset` in an alt-required field. */
+  function siteWithSunsetCard(): Site {
+    const card: FragmentManifest & { dir: string } = {
+      template: 'hero',
+      content: { image: { _asset: 'sunset' } },
+      dir: 'fragments/card',
+    }
+    return {
+      pages: new Map(),
+      pageLocales: new Map(),
+      fragments: new Map([['card', card]]),
+      fragmentLocales: new Map([['card', { default: card, locales: new Map([['fr', { ...card }]]) }]]),
+      manifest: { name: 'test', targets: { local: {} } },
+      templatesDir,
+    } as unknown as Site
+  }
+
+  it('clearing the default alt gives the fragment and its French version the issue', async () => {
+    const storage = memoryStorage()
+    storage.seed({ 'assets/sunset.asset.json': JSON.stringify({ name: 'sunset', kind: 'embedded', alt: 'A sunset' }) })
+    const site = siteWithSunsetCard()
+    const scanner = createValidationScanner({
+      storage,
+      contentRoot: createContentRoot(storage),
+      registry: createValidatorRegistry([altRequired]),
+      cache: createMemoryCache(),
+      siteOptions: { templatesDir, manifest: site.manifest },
+      loadSiteImpl: async () => site,
+    })
+    await scanner.scanAll()
+    expect(scanner.allIssues()).toEqual([])
+
+    await storage.writeFile('assets/sunset.asset.json', JSON.stringify({ name: 'sunset', kind: 'embedded', alt: null }))
+    await scanner.rescan({ kind: 'asset', name: 'sunset' })
+
+    for (const itemPath of ['fragments/card/fragment.json', 'fragments/card/fragment.fr.json']) {
+      expect(scanner.issuesFor(itemPath).map(i => i.validator)).toEqual(['altRequired'])
+    }
+  })
 })
