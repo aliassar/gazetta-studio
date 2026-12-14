@@ -65,6 +65,25 @@ interface HistoryIndex {
   revisions: string[]
 }
 
+type SnapshotItem = { readonly content: BlobContent } | { readonly hash: string }
+const BLOB_HASH = /^[0-9a-f]{64}$/
+
+interface RevisionDeltaInput extends Omit<RevisionInput, 'items'> {
+  previous: Readonly<RevisionManifest['snapshot']>
+  items: readonly { path: string; content: BlobContent | null }[]
+}
+
+type SnapshotRecorder = (input: () => RevisionDeltaInput) => Promise<Revision> | undefined
+const snapshotRecorders = new WeakMap<HistoryProvider, SnapshotRecorder>()
+
+/** Internal only: a copied, wrapped, or proxy provider does not inherit the fast path. */
+export function tryRecordFromSnapshot(
+  history: HistoryProvider,
+  input: () => RevisionDeltaInput,
+): Promise<Revision> | undefined {
+  return snapshotRecorders.get(history)?.(input)
+}
+
 /**
  * Build a HistoryProvider backed by the given storage. No I/O happens
  * at construction time — everything is lazy on first call.
@@ -278,17 +297,47 @@ export function createHistoryProvider(opts: CreateHistoryProviderOptions): Histo
     return hash
   }
 
-  async function recordRevision(input: RevisionInput): Promise<Revision> {
-    // Write blobs (dedup via content-addressing) and build the
-    // path → hash snapshot. Content-addressed writes commute, so
-    // concurrent writers can do this phase simultaneously safely.
-    const snapshot: Record<string, string> = {}
-    // Deterministic order so rev manifests diff cleanly on inspection.
-    const sortedEntries = [...input.items.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    for (const [path, content] of sortedEntries) {
-      snapshot[path] = await writeBlob(content)
+  async function buildSnapshot<T>(
+    items: ReadonlyMap<string, T>,
+    getHash: (item: T) => string | Promise<string>,
+  ): Promise<RevisionManifest['snapshot']> {
+    const snapshot: RevisionManifest['snapshot'] = {}
+    const sortedEntries = [...items.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    for (const [path, item] of sortedEntries) {
+      const hash = getHash(item)
+      snapshot[path] = typeof hash === 'string' ? hash : await hash
     }
+    return snapshot
+  }
 
+  async function recordRevision(input: RevisionInput): Promise<Revision> {
+    return writeRevision(input, await buildSnapshot(input.items, writeBlob), () => input.items.keys())
+  }
+
+  async function recordSnapshotDelta(input: RevisionDeltaInput): Promise<Revision> {
+    const items = new Map<string, SnapshotItem>()
+    for (const [path, hash] of Object.entries(input.previous)) items.set(path, { hash })
+    for (const item of input.items) {
+      if (item.content === null) items.delete(item.path)
+      else items.set(item.path, { content: item.content })
+    }
+    // Gazetta stores history blobs before their manifests and does not
+    // delete referenced blobs. Carry the hashes as-is; validating their
+    // shape is not a storage or content integrity check.
+    for (const item of items.values()) {
+      if ('hash' in item && (typeof item.hash !== 'string' || !BLOB_HASH.test(item.hash))) {
+        throw new Error('invalid blob hash')
+      }
+    }
+    const snapshot = await buildSnapshot(items, item => ('hash' in item ? item.hash : writeBlob(item.content)))
+    return writeRevision(input, snapshot, () => items.keys())
+  }
+
+  async function writeRevision(
+    input: Omit<RevisionInput, 'items'>,
+    snapshot: RevisionManifest['snapshot'],
+    itemPaths: () => Iterable<string>,
+  ): Promise<Revision> {
     // Allocate the id against a FRESH listing, then write the manifest
     // once. Ids carry a random suffix (see formatId), so two writers that
     // list in the same millisecond pick different filenames and neither
@@ -302,7 +351,7 @@ export function createHistoryProvider(opts: CreateHistoryProviderOptions): Histo
       operation: input.operation,
       author: input.author,
       source: input.source,
-      items: [...(input.changed ?? input.items.keys())].sort(),
+      items: [...(input.changed ?? itemPaths())].sort(),
       message: input.message,
       restoredFrom: input.restoredFrom,
       ...(input.created?.length ? { created: [...input.created].sort() } : {}),
@@ -415,14 +464,21 @@ export function createHistoryProvider(opts: CreateHistoryProviderOptions): Histo
     // Orphan blobs left for lazy GC — see applyRetention rationale.
   }
 
-  return {
-    recordRevision,
-    listRevisions,
-    readRevision,
-    readBlob,
-    deleteRevision,
-    runs,
-  }
+  const provider: HistoryProvider = { recordRevision, listRevisions, readRevision, readBlob, deleteRevision, runs }
+  snapshotRecorders.set(provider, input => {
+    // Preserve observability and behavior when the owner decorates the
+    // original provider's revision writer, manifest reader or blob reader.
+    if (
+      provider.recordRevision !== recordRevision ||
+      provider.readBlob !== readBlob ||
+      provider.readRevision !== readRevision ||
+      provider.listRevisions !== listRevisions
+    ) {
+      return undefined
+    }
+    return recordSnapshotDelta(input())
+  })
+  return provider
 }
 
 interface RetentionEntry {

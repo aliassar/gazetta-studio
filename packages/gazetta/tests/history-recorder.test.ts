@@ -6,11 +6,13 @@
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, expectTypeOf, beforeEach, vi } from 'vitest'
+import type { BlobContent, HistoryProvider, RevisionInput } from '../src/history.js'
 import { createContentRoot } from '../src/content-root.js'
 import { createFilesystemProvider } from '../src/providers/filesystem.js'
 import { createHistoryProvider } from '../src/history-provider.js'
 import { recordWrite } from '../src/history-recorder.js'
+import { markElevated, runWithOrigin } from '../src/request-origin.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
 
 // memoryStorage now imported from _helpers — all storage mocks share
@@ -315,6 +317,280 @@ describe('recordWrite', () => {
     expect(paths).toContain('pages/blog/[slug]/page.ja.json')
     expect(paths).toContain('fragments/header/fragment.json')
     expect(paths).toContain('fragments/header/fragment.pt-br.json')
+  })
+
+  it.each(['save', 'publish'] as const)(
+    'reuses unchanged blobs without fetching their bytes on %s (#1657)',
+    async operation => {
+      const history = createHistoryProvider({ storage })
+      const binary = new Uint8Array([0, 255, 128])
+      const initial = new Map<string, BlobContent>([
+        ['keep', binary],
+        ['keep-copy', binary],
+        ['edit', 'old'],
+        ['remove', 'gone'],
+        ['café', 'old composed'],
+        ['café', 'decomposed'],
+      ])
+      await history.recordRevision({ operation: 'save', items: initial })
+      const readBytes = vi.spyOn(storage, 'readBytes')
+      const readDir = vi.spyOn(storage, 'readDir')
+      const exists = vi.spyOn(storage, 'exists')
+      const writeBytes = vi.spyOn(storage, 'writeBytes')
+      const hashLookingText = 'f'.repeat(64)
+
+      const rev = await recordWrite({
+        history,
+        contentRoot: createContentRoot(storage),
+        operation,
+        items: [
+          { path: 'edit', content: 'not the final edit' },
+          { path: 'edit', content: hashLookingText },
+          { path: 'copy', content: new TextEncoder().encode(hashLookingText), created: true },
+          { path: 'remove', content: null },
+          { path: 'café', content: 'new composed' },
+        ],
+      })
+
+      expect(readBytes).not.toHaveBeenCalled()
+      expect(readDir.mock.calls.filter(([path]) => path.includes('/objects'))).toHaveLength(0)
+      // Only supplied final contents need individual dedup checks.
+      expect(exists.mock.calls.filter(([path]) => path.includes('/objects/'))).toHaveLength(3)
+      expect(writeBytes).toHaveBeenCalledTimes(2)
+      expect(rev.items).toEqual(['café', 'copy', 'edit', 'edit', 'remove'])
+      expect(rev.created).toEqual(['copy'])
+
+      const byContent = createHistoryProvider({ storage: memoryStorage() })
+      initial.set('edit', hashLookingText)
+      initial.set('copy', new TextEncoder().encode(hashLookingText))
+      initial.delete('remove')
+      initial.set('café', 'new composed')
+      const full = await byContent.recordRevision({ operation, items: initial })
+      const next = (await history.readRevision(rev.id)).snapshot
+      expect(next.edit).not.toBe(hashLookingText)
+      // Check exact serialization, including relative ordering for
+      // localeCompare ties (composed and decomposed Unicode paths).
+      expect(JSON.stringify(next)).toEqual(JSON.stringify((await byContent.readRevision(full.id)).snapshot))
+    },
+  )
+
+  it.each(['absent', 'directory', 'unreadable'] as const)(
+    'defers errors about a carried blob that is %s until it is read',
+    async condition => {
+      const history = createHistoryProvider({ storage })
+      const previous = await history.recordRevision({
+        operation: 'save',
+        items: new Map([['keep', 'original']]),
+      })
+      const hash = (await history.readRevision(previous.id)).snapshot.keep!
+      const key = `.gazetta/history/objects/${hash.slice(0, 2)}/${hash.slice(2)}`
+      if (condition !== 'unreadable') await storage.rm(key)
+      if (condition === 'directory') storage.seed({ [`${key}/not-a-blob`]: 'not bytes at the expected path' })
+      const readBytes = vi.spyOn(storage, 'readBytes')
+      if (condition === 'unreadable') readBytes.mockRejectedValueOnce(new Error('GET denied'))
+
+      const next = await recordWrite({
+        history,
+        contentRoot: createContentRoot(storage),
+        operation: 'save',
+        items: [{ path: 'change', content: 'changed' }],
+      })
+
+      expect(readBytes).not.toHaveBeenCalled()
+      expect((await history.readRevision(next.id)).snapshot.keep).toBe(hash)
+      expect((await history.listRevisions()).map(rev => rev.id)).toEqual([next.id, previous.id])
+      await expect(history.readBlob(hash)).rejects.toThrow(condition === 'unreadable' ? 'GET denied' : 'ENOENT')
+      expect(readBytes).toHaveBeenCalledWith(key)
+    },
+  )
+
+  it('rejects a malformed carried hash before any write, but can replace that path', async () => {
+    const history = createHistoryProvider({ storage })
+    const prior = await history.recordRevision({ operation: 'save', items: new Map([['keep', 'original']]) })
+    const manifest = await history.readRevision(prior.id)
+    storage.seed({
+      [`.gazetta/history/revisions/${prior.id}.json`]: JSON.stringify({
+        ...manifest,
+        snapshot: { keep: 'not-a-sha256-hash' },
+      }),
+    })
+    const read = vi.spyOn(storage, 'readBytes')
+    const write = vi.spyOn(storage, 'writeBytes')
+    const unchanged = {
+      history,
+      contentRoot: createContentRoot(storage),
+      operation: 'publish' as const,
+      items: [{ path: 'new', content: 'changed' }],
+    }
+    await expect(recordWrite(unchanged)).rejects.toThrow(/invalid blob hash/)
+    expect(read).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    expect((await history.listRevisions()).map(rev => rev.id)).toEqual([prior.id])
+
+    const replaced = await recordWrite({ ...unchanged, items: [{ path: 'keep', content: 'replacement' }] })
+    expect(read).not.toHaveBeenCalled()
+    expect(write).toHaveBeenCalledTimes(1)
+    const { snapshot } = await history.readRevision(replaced.id)
+    expect(new TextDecoder().decode(await history.readBlob(snapshot.keep!))).toBe('replacement')
+  })
+
+  it('preserves legacy error handling when a decorated provider reads an unavailable blob', async () => {
+    const history: HistoryProvider = { ...createHistoryProvider({ storage }) }
+    const prior = await history.recordRevision({ operation: 'save', items: new Map([['keep', 'original']]) })
+    const hash = (await history.readRevision(prior.id)).snapshot.keep!
+    await storage.rm(`.gazetta/history/objects/${hash.slice(0, 2)}/${hash.slice(2)}`)
+
+    await expect(
+      recordWrite({
+        history,
+        contentRoot: createContentRoot(storage),
+        operation: 'publish',
+        items: [{ path: 'edit', content: 'changed' }],
+      }),
+    ).rejects.toThrow(/ENOENT/)
+    expect((await history.listRevisions()).map(rev => rev.id)).toEqual([prior.id])
+  })
+
+  it.each(['spread wrapper', 'prototype wrapper', 'descriptor copy', 'delegating proxy', 'overridden method'] as const)(
+    'still uses bytes for a %s',
+    async variant => {
+      // Compile-time regression test: old consumers access content directly.
+      expectTypeOf<RevisionInput['items']>().toEqualTypeOf<Map<string, string | Uint8Array>>()
+      const base = createHistoryProvider({ storage })
+      const raw = base.recordRevision
+      await raw({ operation: 'save', items: new Map([['keep', 'original']]) })
+      const recordRevision = vi.fn(async (input: RevisionInput) => {
+        const retained: string | Uint8Array = input.items.get('keep')!
+        expect(retained).toBeInstanceOf(Uint8Array)
+        if (typeof retained !== 'string') expect(new TextDecoder().decode(retained)).toBe('original')
+        expect(input.items.get('edit')).toBe('new')
+        return raw(input)
+      })
+      let history: HistoryProvider = base
+      if (variant === 'delegating proxy') {
+        history = new Proxy(base, {
+          get: (target, key) => (key === 'recordRevision' ? recordRevision : Reflect.get(target, key, target)),
+        })
+      } else {
+        if (variant === 'spread wrapper') history = { ...base }
+        if (variant === 'prototype wrapper') history = Object.create(base)
+        if (variant === 'descriptor copy')
+          history = Object.defineProperties({}, Object.getOwnPropertyDescriptors(base)) as HistoryProvider
+        history.recordRevision = recordRevision
+      }
+      const readBytes = vi.spyOn(storage, 'readBytes')
+
+      const result = await recordWrite({
+        history,
+        contentRoot: createContentRoot(storage),
+        operation: 'publish',
+        items: [{ path: 'edit', content: 'new' }],
+      })
+
+      expect(readBytes).toHaveBeenCalledTimes(1)
+      expect(recordRevision).toHaveBeenCalledTimes(1)
+      expect((await history.readRevision(result.id)).snapshot).toHaveProperty('keep')
+    },
+  )
+
+  it('includes request origin updates made during a legacy blob read', async () => {
+    const base = createHistoryProvider({ storage })
+    await base.recordRevision({ operation: 'save', items: new Map([['keep', 'original']]) })
+    const history: HistoryProvider = {
+      ...base,
+      async readBlob(hash) {
+        markElevated()
+        return base.readBlob(hash)
+      },
+    }
+
+    const rev = await runWithOrigin({ channel: 'token', author: 'actor', elevated: false }, () =>
+      recordWrite({
+        history,
+        contentRoot: createContentRoot(storage),
+        operation: 'save',
+        items: [{ path: 'new', content: 'updated' }],
+      }),
+    )
+    expect(rev).toMatchObject({ channel: 'token', author: 'actor', elevated: true })
+  })
+
+  it.each([
+    { label: 'absent', snapshot: undefined },
+    { label: 'null', snapshot: null },
+    { label: 'non-object', snapshot: false },
+    { label: 'array', snapshot: [] },
+  ])('does not rescan live content for a malformed stored snapshot ($label)', async ({ snapshot }) => {
+    const history = createHistoryProvider({ storage })
+    const prior = await history.recordRevision({ operation: 'save', items: new Map() })
+    const manifest = await history.readRevision(prior.id)
+    storage.seed({
+      'site.config.ts': 'live config must not be pulled into history',
+      [`.gazetta/history/revisions/${prior.id}.json`]: JSON.stringify({ ...manifest, snapshot }),
+    })
+    const readFile = vi.spyOn(storage, 'readFile')
+    const writeBytes = vi.spyOn(storage, 'writeBytes')
+    await expect(
+      recordWrite({
+        history,
+        contentRoot: createContentRoot(storage),
+        operation: 'publish',
+        items: [{ path: 'new', content: 'must not be written' }],
+      }),
+    ).rejects.toThrow(`Invalid history snapshot: ${prior.id}`)
+    expect(readFile).not.toHaveBeenCalledWith('site.config.ts')
+    expect(writeBytes).not.toHaveBeenCalled()
+    expect((await history.listRevisions()).map(rev => rev.id)).toEqual([prior.id])
+  })
+
+  it('treats a valid empty snapshot as history instead of rescanning the current tree', async () => {
+    const history = createHistoryProvider({ storage })
+    await history.recordRevision({ operation: 'save', items: new Map() })
+    storage.seed({ 'site.config.ts': 'live config must not be pulled into history' })
+    const readFile = vi.spyOn(storage, 'readFile')
+
+    const after = await recordWrite({
+      history,
+      contentRoot: createContentRoot(storage),
+      operation: 'save',
+      items: [{ path: 'new', content: 'changed' }],
+    })
+
+    expect(readFile).not.toHaveBeenCalledWith('site.config.ts')
+    expect(Object.keys((await history.readRevision(after.id)).snapshot)).toEqual(['new'])
+  })
+
+  it('preserves a readBlob observer on a built-in provider', async () => {
+    const history = createHistoryProvider({ storage })
+    await history.recordRevision({ operation: 'save', items: new Map([['keep', 'original']]) })
+    const readBlob = vi.spyOn(history, 'readBlob')
+    await recordWrite({
+      history,
+      contentRoot: createContentRoot(storage),
+      operation: 'save',
+      items: [{ path: 'new', content: 'updated' }],
+    })
+    expect(readBlob).toHaveBeenCalledTimes(1)
+  })
+
+  it('history permits readable object shards that do not allow directory listing', async () => {
+    const history = createHistoryProvider({ storage })
+    const readDir = storage.readDir
+    const list = vi.spyOn(storage, 'readDir').mockImplementation(path => {
+      if (path.includes('/objects')) return Promise.reject(new Error('LIST denied'))
+      return readDir(path)
+    })
+    const before = await history.recordRevision({ operation: 'save', items: new Map([['keep', 'original']]) })
+    const after = await recordWrite({
+      history,
+      contentRoot: createContentRoot(storage),
+      operation: 'save',
+      items: [{ path: 'new', content: 'updated' }],
+    })
+    expect(list.mock.calls.every(([path]) => !path.includes('/objects'))).toBe(true)
+    expect((await history.readRevision(after.id)).snapshot.keep).toBe(
+      (await history.readRevision(before.id)).snapshot.keep,
+    )
   })
 
   it('second revision overlays the delta onto the previous snapshot', async () => {

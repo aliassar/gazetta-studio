@@ -1,19 +1,9 @@
 /**
  * Higher-level helper for recording revisions on a target.
  *
- * The bare `HistoryProvider.recordRevision` takes a full
- * `items: Map<path, content>` snapshot. That's fine for testing but
- * wasteful at runtime: every save of one page would re-hash and
- * re-list every page + fragment on the target. This helper does the
- * right thing:
- *
- *   - First revision on a target: walks the content tree once to
- *     snapshot every manifest (page.json, fragment.json).
- *   - Subsequent revisions: reads the previous snapshot and overlays
- *     the delta (changed items the caller passes in). `readBlob` for
- *     each carried-over path gives us the content for the new
- *     revision's items map — at which point `recordRevision` dedupes
- *     the unchanged blobs via content-addressing, so no new storage.
+ * The first revision on a target scans its content tree once.
+ * Later saves and publishes reuse its stored blob hashes. A custom or
+ * decorated provider that only takes bytes keeps the original read path.
  *
  * SRP: this module owns the "what goes in a revision snapshot"
  * decision. `HistoryProvider` owns layout. Callers (admin-api save /
@@ -22,6 +12,7 @@
  */
 
 import { currentOrigin, originFields } from './request-origin.js'
+import { tryRecordFromSnapshot } from './history-provider.js'
 import { join } from 'node:path'
 import type { StorageProvider } from './types.js'
 import type { BlobContent, HistoryProvider, RevisionInput, RevisionOperation } from './history.js'
@@ -103,42 +94,54 @@ export interface RecordWriteOptions {
 }
 
 /**
- * Build + record a revision for the given write. Reads the previous
- * snapshot (if any), overlays the delta, and calls
- * `history.recordRevision`. Returns the recorded Revision.
- *
- * Callers are expected to have already written the items to the
- * target's storage before invoking this; the recorder reads back via
- * the HistoryProvider's dedup path (blobs it has already seen just
- * `exists()` and skip) so the happy path is cheap on repeated saves
- * of the same item.
+ * Build and record a revision by overlaying supplied changes onto the
+ * previous snapshot. Callers can record before writing to preserve
+ * the initial baseline.
  */
 export async function recordWrite(opts: RecordWriteOptions) {
+  const { history } = opts
   const scanLocations = opts.scanLocations ?? DEFAULT_SCAN_LOCATIONS
   const scanRootFiles = opts.scanRootFiles ?? DEFAULT_SCAN_ROOT_FILES
   await ensureHistoryBaseline(opts)
 
-  const prevItems = await loadPreviousSnapshot(opts.history, opts.contentRoot, scanLocations, scanRootFiles)
-  const nextItems = new Map<string, BlobContent>(prevItems)
-  for (const it of opts.items) {
-    if (it.content === null) nextItems.delete(it.path)
-    else nextItems.set(it.path, it.content)
+  const [head] = await history.listRevisions(1)
+  const previous = head ? (await history.readRevision(head.id)).snapshot : undefined
+  // A registered head is not an empty history. Corrupt metadata must
+  // not replace the snapshot with a scan of today's live content.
+  if (head && (!previous || typeof previous !== 'object' || Array.isArray(previous))) {
+    throw new Error(`Invalid history snapshot: ${head.id}`)
   }
-  // Where the write came from, and the person when the caller names
-  // nobody (Q47): taken from the request, never from the route.
+
+  if (previous && opts.operation !== 'rollback') {
+    const recorded = tryRecordFromSnapshot(history, () => ({ ...revisionMetadata(opts), previous, items: opts.items }))
+    if (recorded) return recorded
+  }
+
+  const items = previous
+    ? await materializeSnapshot(history, previous)
+    : await scanContentTree(opts.contentRoot, scanLocations, scanRootFiles)
+  for (const it of opts.items) {
+    if (it.content === null) items.delete(it.path)
+    else items.set(it.path, it.content)
+  }
+
+  return history.recordRevision({ ...revisionMetadata(opts), items })
+}
+
+function revisionMetadata(opts: RecordWriteOptions): Omit<RevisionInput, 'items'> {
+  // Read this after materializing bytes on the fallback path, where
+  // custom providers can update the request origin while reading.
   const origin = currentOrigin()
-  const input: RevisionInput = {
+  return {
     operation: opts.operation,
     author: opts.author ?? origin?.author,
     origin: originFields(origin),
     source: opts.source,
     message: opts.message,
     restoredFrom: opts.restoredFrom,
-    items: nextItems,
     changed: opts.items.map(it => it.path),
     created: opts.items.filter(it => it.created).map(it => it.path),
   }
-  return opts.history.recordRevision(input)
 }
 
 /**
@@ -167,34 +170,14 @@ export async function ensureHistoryBaseline(
   })
 }
 
-/**
- * Materialize the previous revision's full content snapshot as
- * `path → content`. If there is no previous revision, fall back to a
- * one-time scan of the target's content tree (pages, fragments,
- * root files). That makes the first revision a proper baseline even
- * when history was turned on after content already existed.
- */
-async function loadPreviousSnapshot(
+/** Preserve the original bytes-only path for providers without the fast path. */
+async function materializeSnapshot(
   history: HistoryProvider,
-  contentRoot: ContentRoot,
-  scanLocations: readonly ScanLocation[],
-  scanRootFiles: readonly string[],
+  snapshot: Record<string, string>,
 ): Promise<Map<string, BlobContent>> {
-  const [head] = await history.listRevisions(1)
-  if (head) {
-    const manifest = await history.readRevision(head.id)
-    const items = new Map<string, BlobContent>()
-    // Read blobs in parallel to avoid a big serial chain on large
-    // snapshots. `readBlob` returns Uint8Array — passing through as-is
-    // means binary blobs round-trip without decode/encode, and text
-    // blobs round-trip as their UTF-8 byte form (still hashes the same
-    // way they would as strings, so dedup holds).
-    const entries = Object.entries(manifest.snapshot)
-    const contents = await Promise.all(entries.map(([, hash]) => history.readBlob(hash)))
-    entries.forEach(([path], i) => items.set(path, contents[i]!))
-    return items
-  }
-  return scanContentTree(contentRoot, scanLocations, scanRootFiles)
+  const entries = Object.entries(snapshot)
+  const contents = await Promise.all(entries.map(([, hash]) => history.readBlob(hash)))
+  return new Map(entries.map(([path], i) => [path, contents[i]!]))
 }
 
 /**
