@@ -1,28 +1,64 @@
-# Cache
+# Admin cache
 
 How Gazetta caches admin reads — what the default does, when to swap
 providers, and how to monitor cache health.
+
+This is the site-level `cache:` setting. The target-level and
+page-level `cache: { browser, edge, purge }` is a different setting
+with the same name: it sets CDN and browser headers for published pages
+(see [`cache`](targets.md#cache) in the targets reference).
 
 For the design model and `AdminCache` interface contract, see
 [`.claude/rules/design-cache.md`](../.claude/rules/design-cache.md).
 
 ## What's cached
 
-The admin server caches summary listings that are expensive to recompute
-on every request:
+The admin keeps four kinds of entries in its cache:
 
-| Surface | Cache key | Invalidated on |
+| Entry | Cache key | Removed when |
 |---|---|---|
-| `GET /api/v1/pages` summary | `pages:summary` | page save / delete / fragment edit / history restore |
-| `GET /api/v1/fragments` summary | `fragments:summary` | fragment save / delete / history restore |
+| `GET /api/v1/pages` summary | `pages:summary:target:<target>` | see the table below |
+| `GET /api/v1/fragments` summary | `fragments:summary:target:<target>` | see the table below |
+| Background scanner results for one page or fragment | `validation:<kind>:<item>:<hash>` | never invalidated; the LRU evicts it |
+| A page rendered for the scanner and the publish audit | `render-for-analysis:page:<name>:<locale>:<theme>:<hash>` | never invalidated; the LRU evicts it |
+
+The last two are keyed by a hash of the content, so an edit makes a new
+key instead of invalidating the old one. They count toward `size`,
+`maxEntries` and `maxBytes` like the summaries.
+
+The summaries are cleared when the admin itself writes to that target:
+
+| Operation | Clears page summaries | Clears fragment summaries |
+|---|---|---|
+| Save a page | yes | no |
+| Save a fragment | yes | yes |
+| Create a page | yes | no |
+| Create a fragment | yes | yes |
+| Archive, restore, delete (purge) or change the alias of a page | yes | no |
+| Archive, restore, delete (purge) or change the alias of a fragment | yes | yes |
+| Rename a page | yes | no |
+| Rename a fragment | yes | yes |
+| Create a redirect for a page | yes | no |
+| Create a redirect for a fragment | yes | yes |
+| Undo or roll back history on the editing target | yes | yes |
+| Publish from the admin into a target (that target's summaries) | yes | yes |
+| In `gazetta dev`, any `.json` or `.yaml` file changing in the site folder (every target's summaries) | yes | yes |
 
 Detail endpoints (`GET /api/v1/pages/:name`, `GET /api/v1/fragments/:name`)
 read from disk per request — caching them adds invalidation surface
 without much speedup.
 
-## Default: `MemoryCache`
+### Writes from other processes
 
-If you don't declare a cache, Gazetta uses an in-process `MemoryCache`
+Only `gazetta dev` watches the site folder. When `gazetta admin` is
+running and something else changes a target (a `gazetta publish` from
+CI or another terminal, a `git pull`, a file edited by hand), the
+admin's page and fragment lists for that target stay as they were until
+the admin restarts or the admin itself writes to that target.
+
+## Default: `memoryCache()`
+
+If you don't declare a cache, Gazetta uses an in-process memory cache
 with these defaults:
 
 | Knob | Default | Tunable via |
@@ -32,16 +68,22 @@ with these defaults:
 | Eviction | LRU on overflow | not tunable |
 | TTL | none (LRU-only) | `set(..., { ttl })` accepted but ignored in v1 |
 
-This is the right choice for single-process deployments
-(`gazetta dev`, `gazetta serve`, single-container hosts). Keys live in
-RAM; nothing to install.
+Without a `cache:` setting, each target the admin reads gets its own
+cache, so these limits apply per target, not per process. With a
+`cache:` setting, every target shares that one instance and its limits.
+
+`maxEntries: 0` turns the cache off for all four kinds of entries.
+
+This is the right choice when one process runs the admin (`gazetta dev`,
+`gazetta admin`, a single-container host). Keys live in RAM; nothing to
+install.
 
 ```ts
 // site.config.ts
 import { defineSite, memoryCache } from 'gazetta'
 
 export default defineSite({
-  // Optional — `MemoryCache()` is the implicit default.
+  // Optional — `memoryCache()` is the implicit default.
   cache: memoryCache({ maxEntries: 5000 }),
   // ... rest of config
 })
@@ -65,12 +107,17 @@ export default defineGazetta({
 
 ## Multi-instance deployments
 
-Most v1 deployments are single-instance: `gazetta serve` on one VPS,
-one Cloud Run revision with min-instances=1, one container. With
-sticky sessions enabled (Cloud Run's default, Kubernetes
-`sessionAffinity: ClientIP`), a multi-instance setup is also fine —
-each author's browser sticks to one admin instance for the editing
-session, and that instance's cache stays consistent with their saves.
+Most v1 deployments run one admin instance: `gazetta admin` on one VPS,
+one Cloud Run revision with max-instances=1, one container. Even then,
+writes from other processes aren't seen (see "Writes from other
+processes" above).
+
+With several instances, each has its own cache. Sticky sessions
+(Kubernetes `sessionAffinity: ClientIP`, or Cloud Run session affinity,
+which [is off by default and best effort](https://docs.cloud.google.com/run/docs/configuring/session-affinity))
+keep one author on one instance, so that author sees their own saves.
+They don't help a team: a second author pinned to another instance
+still sees that instance's old lists after the first author saves.
 
 ### Without sticky sessions
 
@@ -78,38 +125,36 @@ A round-robin load balancer in front of N admin instances creates a
 correctness gap. Concretely:
 
 1. Author saves a page. Request lands on instance A.
-2. A invalidates A's `MemoryCache` and broadcasts the invalidation
+2. A invalidates its own cache and broadcasts the invalidation
    to browsers connected to A via SSE (see "Subscribing to
    invalidations" below).
 3. Author refreshes. Request lands on instance B.
-4. B's `MemoryCache` still holds the stale `pages:summary`. B serves
-   stale.
+4. B's cache still holds the stale page summary. B serves stale.
 5. The stale entry stays until B's LRU evicts it (capacity pressure)
-   or B restarts.
+   or B restarts. At admin write volumes nothing is evicted, so in
+   practice it stays until that instance restarts.
 
-With v1 ('s `MemoryCache` provider), there's no server-to-server
-coordination — invalidations on A don't reach B's cache. **For low-
-write CMS workloads, that means hours of staleness on the silent
-instance is possible.** Mitigations, ranked by what operators
-typically do:
+The in-process `memoryCache()` has no server-to-server coordination:
+invalidations on A don't reach B's cache. Mitigations, ranked by what
+operators typically do:
 
 | Mitigation | Tradeoff |
 |---|---|
-| **Configure sticky sessions** | Standard answer; supported by every major load balancer. The author always hits the same instance during their editing session. |
 | **Run a single instance** | Simplest. Works at the documented operating envelope (~5000 pages). |
+| **Configure sticky sessions** | Each author sees their own saves; other authors on other instances still see old lists. |
 | **Disable the cache** | Pass `cache: memoryCache({ maxEntries: 0 })` to bypass — every read recomputes from disk. Correct, slower. Last resort. |
 
-A shared backing provider (RedisCache) reserved for v2. The
+A shared backing provider (RedisCache) is reserved for v2. The
 `AdminCache.subscribe()` contract is already shaped for it — Redis
 pub/sub fans out invalidations across instances; consumers don't
-change. Ships when concrete operator demand surfaces.
+change. It ships when concrete operator demand surfaces.
 
 ## Per-site key isolation
 
 Every cache instance is wrapped per-site — keys transparently get a
 `site:{name}:` prefix before reaching the underlying provider. Two
 sites sharing a backing service (future Redis cluster) don't collide
-on `pages:summary`.
+on their page summaries.
 
 You don't write the prefix yourself; the wrapping happens at admin
 boot. Plugin authors writing custom providers see only the wrapped
@@ -117,15 +162,21 @@ keys.
 
 ## Monitoring
 
+The admin is mounted at `/admin` by `gazetta dev` and `gazetta admin`,
+so its API routes start with `/admin/api/v1`. Both monitoring routes
+need the `configure:site` capability, which only the `admin` role has
+(see [auth](auth.md)).
+
 ### On-demand snapshot
 
 ```
-GET /api/v1/system/cache/stats
+GET /admin/api/v1/system/cache/stats
 ```
 
 Returns the current cache stats for the resolved source. Honors
-`?target=...` like every other admin route — different targets have
-different caches.
+`?target=...` like every other admin route. Without a `cache:`
+setting, each target has its own cache and its own stats; with one,
+every target reports the same shared instance.
 
 ```json
 {
@@ -176,12 +227,14 @@ filter on `module:cache.* AND instance:pod-abc-123` to see one pod's
 behavior in isolation.
 
 Pipe stdout to your log aggregator (Datadog, Loki, journalctl) and
-filter on `module:cache.stats`. Cadence isn't tunable; operators with
-stricter monitoring polls `/api/v1/system/cache/stats` directly.
+filter on `module:cache.stats`. The cadence isn't tunable; operators
+who need closer monitoring poll `/admin/api/v1/system/cache/stats`
+directly.
 
-To suppress the periodic log entirely (e.g., in development), pass
-`disableCacheStatsLogger: true` to `createAdminApp()`. The stats
-endpoint still works.
+`gazetta dev` and `gazetta admin` always emit this log; no flag or
+config turns it off. Code that embeds the admin API from
+`gazetta/admin-api` can pass `disableCacheStatsLogger: true` to
+`createAdminApp()`; the stats endpoint still works.
 
 ## Subscribing to invalidations
 
@@ -189,7 +242,7 @@ The admin server exposes a Server-Sent Events stream of cache
 invalidations:
 
 ```
-GET /api/v1/system/cache/invalidations
+GET /admin/api/v1/system/cache/invalidations
 ```
 
 The stream sends one `event: ready` frame on connection, then one
@@ -212,9 +265,9 @@ admin pod fired the event.
 ### Scope: server-to-browser only in v1
 
 The stream covers invalidations on whichever instance the browser is
-connected to. With v1's `MemoryCache` provider, there's no server-to-
-server fan-out: invalidations on instance A don't reach browsers
-connected to instance B. See "Without sticky sessions" above.
+connected to. The in-process `memoryCache()` has no server-to-server
+fan-out: invalidations on instance A don't reach browsers connected to
+instance B. See "Without sticky sessions" above.
 
 When `RedisCache` (or any shared-backing provider) ships, its
 `subscribe()` delivers cross-instance events via Redis pub/sub. The
@@ -259,10 +312,25 @@ export default defineSite({
 })
 ```
 
+Two things a provider must get right:
+
+- **`subscribe` handlers are called synchronously.** The cache calls
+  `handler(event)` without awaiting it, so a handler that returns a
+  promise has its rejections go unhandled. Handlers that need async
+  work should queue it synchronously and process it elsewhere.
+- **Stats are shared.** Each site wraps the provider with its own key
+  prefix, but `stats()` reports the underlying provider's numbers, so
+  sites sharing one provider see the same counts.
+
 ### Validating a custom provider
 
 Plugin authors run the contract test helper to confirm baseline LSP
-correctness:
+correctness. `gazetta/testing` imports `vitest`, which `gazetta` doesn't
+install for you:
+
+```bash
+npm install --save-dev vitest
+```
 
 ```ts
 // In your provider's test suite
@@ -282,9 +350,12 @@ describe('redisCache satisfies the AdminCache contract', () => {
 })
 ```
 
-The capability flags gate the optional test blocks. Providers that
+The capability flags turn on optional test blocks. Providers that
 don't honor TTL leave `supportsTtl` false; the suite skips the TTL
-test cleanly.
+test cleanly. The fail-open block (`supportsTransportFailureSimulation`)
+only checks that `get` doesn't reject under the failure your factory
+injects; it doesn't check that `get` returns `null`, so test that in
+your own suite.
 
 ## Cached values must be JSON-serializable
 
