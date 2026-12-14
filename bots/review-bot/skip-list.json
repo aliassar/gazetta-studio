@@ -11,12 +11,7 @@
       "addedBy": "bot",
       "reason": "stuck",
       "reasonNote": "This candidate gives three existing test files unique temp-directory names: `manifest.test.ts:8`, `resolver.test.ts:9` and `schema-content-compile.test.ts:47`, following `template-loader-folders.test.ts:8`. That is a setup change to existing tests, not a coverage gap. The coverage-shape recipe adds new tests and requires a counterfactual for each, and here there are no new tests, so it can't apply. The recipe also says isolation problems belong elsewhere. tdd-first needs a test that fails first, and a race between two runs sharing a directory can't be made to fail on demand. mechanical-cleanup only allows deletions, and this change adds a suffix. The premise is correct and the fix is three one-line edits. Two ways forward: the maintainer makes the edit directly, or it goes to fix-bot as a one-off `bug + ready-for-agent` issue under rule 40. A structural test would check it, for example \"no fixed-name `tempDir(...)` call in `tests/`\" (team rule 26), though that check may itself be the kind of drift-proof test rule 41 says to prune. Alternatively, add an `isolation-fix` recipe to review-bot (a single commit with no assertions, checked by a green suite) so candidates like this one fit a recipe.",
-      "recipes": [
-        "tdd-first",
-        "coverage-shape",
-        "mechanical-cleanup",
-        "simplify"
-      ]
+      "recipes": ["tdd-first", "coverage-shape", "mechanical-cleanup", "simplify"]
     }
   ],
   "rules": []
