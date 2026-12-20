@@ -7,9 +7,10 @@
  * Route test per the issue's acceptance criteria: after a page save,
  * the stats route's `lastInvalidation.prefix` is `pages:`.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAdminApp } from '../src/admin-api/index.js'
-import { createSourceContext } from '../src/admin-api/source-context.js'
+import { createSourceContext, createSourceContextFromRegistry } from '../src/admin-api/source-context.js'
+import { createTargetRegistryView } from '../src/targets.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
 import { starterTemplatesDir } from './_helpers/starter.js'
 
@@ -54,5 +55,52 @@ describe('GET /api/v1/system/cache/stats (#1400)', { timeout: 30000 }, () => {
       lastInvalidation?: { prefix: string; at: string; source: string }
     }
     expect(body.lastInvalidation?.prefix).toBe('pages:')
+  })
+})
+
+describe('periodic cache.stats log (#1375)', { timeout: 30000 }, () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('reports the cache the routes read, when the site sets no cache', async () => {
+    const storage = memoryStorage()
+    storage.seed({
+      'pages/home/page.json': JSON.stringify({ template: 'page-default', content: { title: 'Home' }, components: [] }),
+    })
+    const targetConfigs = {
+      local: { storage, type: 'esi' as const, environment: 'local' as const, editable: true },
+    }
+    const manifest = { name: 'test-site', targets: targetConfigs }
+    // Built the way `gazetta admin` / `gazetta dev` build the boot source.
+    const source = createSourceContextFromRegistry({
+      registry: createTargetRegistryView(new Map([['local', storage]]), targetConfigs),
+      targetName: 'local',
+      projectSiteDir: '/test-project',
+      manifest,
+    })
+    const logged: Array<{ module?: string; stats?: { hits: number } }> = []
+    vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
+      if (typeof line === 'string' && line.includes('"cache.stats"')) logged.push(JSON.parse(line))
+    })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const app = createAdminApp({
+      source,
+      siteDir: '/test-project',
+      templatesDir: starterTemplatesDir,
+      targets: new Map([['local', storage]]),
+      targetConfigs,
+      disableAuditRetentionPruner: true,
+    })
+
+    expect((await app.request('/api/v1/pages')).status).toBe(200)
+    expect((await app.request('/api/v1/pages')).status).toBe(200)
+    const route = (await (await app.request('/api/v1/system/cache/stats')).json()) as { hits: number }
+    expect(route.hits).toBeGreaterThan(0)
+
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+    expect(logged).toHaveLength(1)
+    expect(logged[0].stats?.hits).toBe(route.hits)
   })
 })
