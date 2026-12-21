@@ -111,9 +111,11 @@ export async function dispatchAfterSave<T>(
 }
 
 /**
- * Chain `afterLoad` handlers. Although the phase fires after
- * load (not before save), it's a mutating chain: each handler
- * may transform the loaded payload. Same shape as `beforeSave`.
+ * Chain `afterLoad` handlers: each handler may transform the loaded
+ * payload. Unlike `beforeSave`, a failing or timed-out handler can't
+ * cancel the read (`after*` phases fail open): it's logged, its audit
+ * firing is recorded, and the chain continues with the payload as it
+ * was before that handler.
  */
 export async function dispatchAfterLoad<T>(
   registry: HookRegistry,
@@ -124,9 +126,22 @@ export async function dispatchAfterLoad<T>(
   const handlers = registry.getByPhase('afterLoad')
   let current = payload
   for (const reg of handlers) {
-    current = await runWithTimeout('afterLoad', reg as HookRegistration<'afterLoad'>, ctx, async () =>
-      (reg.handler as AfterLoadHook<T>)(scope, current, ctx),
-    )
+    try {
+      current = await runWithTimeout('afterLoad', reg as HookRegistration<'afterLoad'>, ctx, async () =>
+        (reg.handler as AfterLoadHook<T>)(scope, current, ctx),
+      )
+    } catch (err) {
+      ctx.log.error(
+        {
+          hookName: reg.name,
+          phase: reg.phase,
+          source: reg.source,
+          timeout: err instanceof HookTimeout,
+          err: err instanceof Error ? { name: err.name, message: err.message } : { message: String(err) },
+        },
+        `Hook "${reg.name}" failed in ${reg.phase}`,
+      )
+    }
   }
   return current
 }

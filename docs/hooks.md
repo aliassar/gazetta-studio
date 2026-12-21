@@ -41,6 +41,8 @@ The upload hooks also fire when an asset's file is replaced (**Replace file**, `
 
 `before*` hooks return the (possibly mutated) payload. Throwing from a `before*` hook **cancels** the operation — the audit log records the cancellation, and the user sees the failure. `after*` hooks return `void`; their failures log but never propagate to the caller.
 
+`afterLoad` is the one `after*` hook that returns a value: the (possibly enriched) payload the admin receives when it opens a page or fragment. Its handlers chain like `before*` hooks, but a handler that throws or times out can't stop the page or fragment from opening: Gazetta logs the failure, records it in the audit log (`hook-fired` with outcome `hook-cancelled` or `timeout`), skips that handler's change and passes the payload on to the next handler.
+
 ## Writing a site-local hook
 
 A hook is a function that returns a `HookContribution`. The contribution carries a `source` (used for audit / diagnostics) and one or more `hooks` entries:
@@ -164,7 +166,7 @@ Each handler has a default 5-second timeout. Override per-entry:
 options: { name: 'slow-enrichment', timeout: 30000 }   // 30 seconds
 ```
 
-A `before*` timeout cancels the operation (same as a thrown error). An `after*` timeout logs and the operation result still returns to the caller.
+A `before*` timeout cancels the operation (same as a thrown error). An `after*` timeout logs and the operation result still returns to the caller; for `afterLoad`, that's the payload without the timed-out handler's change.
 
 ## Audit metadata
 
