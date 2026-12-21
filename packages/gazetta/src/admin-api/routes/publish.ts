@@ -291,6 +291,41 @@ export function publishRoutes(
     return colon === -1 ? itemPath : itemPath.slice(0, colon)
   }
 
+  /**
+   * What one target received, for its afterPublish hooks: `items` is the
+   * target's expanded list (requested items plus dependents). Items held
+   * back for a removed asset or failed by the render are failed; the rest
+   * are published. A target that failed as a whole with no per-item
+   * failures lists every item as failed with the target's error.
+   */
+  function afterPublishResult(r: PublishResult, targetItems: readonly string[]): PublishHookResult {
+    // Dependency expansion also lists the templates items use; those
+    // aren't published items.
+    const items = targetItems.filter(path => !path.startsWith('templates/'))
+    const skipped = new Map((r.notPublished ?? []).map(n => [n.item, n.reason]))
+    const failed = new Map((r.failedItems ?? []).map(f => [f.item, f.reason]))
+    if (!r.success && failed.size === 0) {
+      return {
+        target: r.target,
+        itemsPublished: [],
+        itemsFailed: items.map(path => ({ item: toPublishItem(path), reason: r.error ?? 'unknown' })),
+      }
+    }
+    const itemsFailed: { item: PublishItem; reason: string }[] = []
+    const itemsPublished: PublishItem[] = []
+    for (const path of items) {
+      const reason = skipped.get(itemBase(path)) ?? failed.get(path)
+      if (reason !== undefined) itemsFailed.push({ item: toPublishItem(path), reason })
+      else if (r.success) itemsPublished.push(toPublishItem(path))
+    }
+    // Failures of a language version of a bare item (`pages/home:fr`).
+    const listed = new Set(itemsFailed.map(f => f.item.path))
+    for (const [path, reason] of failed) {
+      if (!listed.has(path)) itemsFailed.push({ item: toPublishItem(path), reason })
+    }
+    return { target: r.target, itemsPublished, itemsFailed }
+  }
+
   function toPublishItem(itemPath: string): PublishItem {
     if (itemPath.startsWith('pages/')) {
       return { kind: 'page', name: itemPath.slice('pages/'.length), path: itemPath }
@@ -643,6 +678,7 @@ export function publishRoutes(
     snapshot: PublishSnapshot,
     requester: Principal | undefined,
     requestsOut: Map<string, PublishRequestRecord[]>,
+    targetItemsOut: Map<string, string[]>,
   ): AsyncGenerator<PublishProgress> {
     if (!items?.length) {
       yield { kind: 'fatal', error: 'No items specified' }
@@ -704,6 +740,7 @@ export function publishRoutes(
       const purgeConfig = config?.cache?.purge
 
       const targetItems = await itemsForTarget(snapshot, items, allItems, config)
+      targetItemsOut.set(targetName, targetItems)
 
       // Step count: source-copy + per-item render + manifest+index + (purge?)
       const total = 1 + targetItems.length + 1 + (purgeConfig?.type === 'cloudflare' ? 1 : 0)
@@ -1102,7 +1139,16 @@ export function publishRoutes(
     let results: PublishResult[] = []
     let fatal: PublishProgress | null = null
     const requests = new Map<string, PublishRequestRecord[]>()
-    for await (const ev of runPublish(finalItems, body.targets, body.source, snapshot, c.var.principal, requests)) {
+    const targetItems = new Map<string, string[]>()
+    for await (const ev of runPublish(
+      finalItems,
+      body.targets,
+      body.source,
+      snapshot,
+      c.var.principal,
+      requests,
+      targetItems,
+    )) {
       if (ev.kind === 'fatal') fatal = ev
       else if (ev.kind === 'done') results = ev.results
     }
@@ -1130,18 +1176,8 @@ export function publishRoutes(
     // step 5. Observational; failures logged. One dispatch per
     // target with that target's per-target result.
     if (hooks && hookCtx) {
-      const finalPublishItems = finalItems.map(toPublishItem)
       for (const r of published) {
-        const skipped = new Map((r.notPublished ?? []).map(n => [n.item, n.reason]))
-        const hookResult: PublishHookResult = {
-          target: r.target,
-          itemsPublished: r.success ? finalPublishItems.filter(item => !skipped.has(itemBase(item.path))) : [],
-          itemsFailed: r.success
-            ? finalPublishItems.flatMap(item =>
-                skipped.has(itemBase(item.path)) ? [{ item, reason: skipped.get(itemBase(item.path))! }] : [],
-              )
-            : finalPublishItems.map(item => ({ item, reason: r.error ?? 'unknown' })),
-        }
+        const hookResult = afterPublishResult(r, targetItems.get(r.target) ?? finalItems)
         await dispatchAfterPublish(hooks, r.target, hookResult, hookCtx)
       }
     }
@@ -1285,6 +1321,7 @@ export function publishRoutes(
         }
       }
       const requests = new Map<string, PublishRequestRecord[]>()
+      const targetItems = new Map<string, string[]>()
       // Gated targets whose requests are recorded (audit + after hooks).
       // Recorded per target as its result arrives, so requests written to
       // the source are never left without their events.
@@ -1331,6 +1368,7 @@ export function publishRoutes(
             snapshot,
             c.var.principal,
             requests,
+            targetItems,
           )) {
             const data = ev.kind === 'done' ? { ...ev, ...auditWarnings } : ev
             emit(ev.kind, data)
@@ -1364,18 +1402,8 @@ export function publishRoutes(
         // observational; failures logged via ctx.log without
         // affecting the already-streamed response.
         if (hooks && hookCtx && recordedSuccess) {
-          const finalPublishItems = finalItems.map(toPublishItem)
           for (const r of collectedResults.filter(res => !isGated(res.target))) {
-            const skipped = new Map((r.notPublished ?? []).map(n => [n.item, n.reason]))
-            const hookResult: PublishHookResult = {
-              target: r.target,
-              itemsPublished: r.success ? finalPublishItems.filter(item => !skipped.has(itemBase(item.path))) : [],
-              itemsFailed: r.success
-                ? finalPublishItems.flatMap(item =>
-                    skipped.has(itemBase(item.path)) ? [{ item, reason: skipped.get(itemBase(item.path))! }] : [],
-                  )
-                : finalPublishItems.map(item => ({ item, reason: r.error ?? 'unknown' })),
-            }
+            const hookResult = afterPublishResult(r, targetItems.get(r.target) ?? finalItems)
             await dispatchAfterPublish(hooks, r.target, hookResult, hookCtx)
           }
         }
