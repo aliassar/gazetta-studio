@@ -356,6 +356,7 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
       projectSiteDir: source.projectSiteDir,
       manifest: source.manifest,
       gazettaManifest: source.gazettaManifest,
+      bootSource: source,
       // The registry's filesystem targets are already content-rooted
       // (path=./targets/<key>); siteDir on the resolved context is empty.
       siteDir: '',
@@ -654,7 +655,8 @@ export function createAdminApp(opts: AdminAppOptions): AdminApp {
   })
 
   // Periodic cache stats log — fires every 5 minutes against the
-  // bootstrap source's cache. Runs unobtrusively (timer.unref()
+  // bootstrap source's cache, which the resolver shares with the boot
+  // target's context. Runs unobtrusively (timer.unref()
   // means it never blocks process exit). Tests pass
   // `disableCacheStatsLogger: true` to avoid background timers; the
   // route at /api/v1/system/cache/stats still exposes on-demand

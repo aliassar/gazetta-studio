@@ -312,6 +312,12 @@ export interface RegistrySourceResolverOptions {
   manifest?: SiteManifest
   /** Optional gazetta-level manifest. */
   gazettaManifest?: GazettaManifest
+  /**
+   * The admin's boot source. When it is one of the registry's targets,
+   * that target's context shares its cache, so the boot-source cache
+   * (cache-stats logger, validation scanner) is the one the routes use.
+   */
+  bootSource?: SourceContext
 }
 
 /**
@@ -339,7 +345,7 @@ export function registrySourceResolver(opts: RegistrySourceResolverOptions): Sou
         await opts.lazyInit(name)
       }
     }
-    const ctx = createSourceContextFromRegistry({
+    const built = createSourceContextFromRegistry({
       registry: opts.registry,
       targetName: name,
       projectSiteDir: opts.projectSiteDir,
@@ -348,6 +354,7 @@ export function registrySourceResolver(opts: RegistrySourceResolverOptions): Sou
       manifest: opts.manifest,
       gazettaManifest: opts.gazettaManifest,
     })
+    const ctx = opts.bootSource?.targetName === name ? { ...built, cache: opts.bootSource.cache } : built
     cache.set(name, ctx)
     return ctx
   }) as SourceContextResolver

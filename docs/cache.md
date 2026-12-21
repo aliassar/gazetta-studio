@@ -225,6 +225,13 @@ The admin process emits a structured log entry every 5 minutes:
 }
 ```
 
+The numbers are the editing target's cache, the one the admin routes
+use when a request names no `?target=`; they match
+`/admin/api/v1/system/cache/stats` without a target. Without a `cache:`
+setting, other targets have their own caches, which the log doesn't
+cover; poll the endpoint with `?target=<name>` for those. With a
+`cache:` setting, every target shares the instance the log reports.
+
 `instance` is hoisted to a top-level field so log aggregators can
 filter on `module:cache.* AND instance:pod-abc-123` to see one pod's
 behavior in isolation.
