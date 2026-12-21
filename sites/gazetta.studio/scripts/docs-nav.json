@@ -122,6 +122,11 @@
           "description": "Upstream identity plus role-based capability gates for the admin, and signing in from the command line."
         },
         {
+          "file": "ai-alt-text.md",
+          "label": "AI alt text",
+          "description": "Set up AI-generated alt text: providers, credentials, per-target settings and privacy."
+        },
+        {
           "file": "audit.md",
           "label": "Audit",
           "description": "Every save, publish, delete and history-restore recorded as a queryable structured event."
