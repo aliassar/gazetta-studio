@@ -3,11 +3,11 @@
  *
  * Author-facing semantics (design-media.md → Rename):
  *   "Rename `hero` → `banner` is safe-order:
- *      1. Copy bytes + variants to new hashed paths
+ *      1. Copy bytes + variants (+ poster) to new hashed paths
  *      2. Copy manifest to `banner.asset.json`
  *      3. Rewrite all refs from `hero` → `banner`
  *      4. Delete old manifest `hero.asset.json`
- *      5. Delete old bytes + variants"
+ *      5. Delete old bytes + variants (+ poster)"
  *
  * URLs are always valid during rename — old bytes stay until refs are
  * rewritten. Per design, "Rename rewrites all references. No CMS in
@@ -18,13 +18,13 @@
  * module owns:
  *   - read source manifest (404 if missing)
  *   - reject if `newName` is already taken (409)
- *   - copy bytes + variants to new paths
+ *   - copy bytes + variants + poster to new paths
  *   - write the new manifest
  *   - rewrite every referencing manifest in memory
  *   - record ONE history revision spanning all of the above
  *   - write the rewritten manifests
  *   - update asset-refs sidecars
- *   - delete the old asset (manifest + bytes + variants)
+ *   - delete the old asset (manifest + bytes + variants + poster)
  *
  * It does NOT own:
  *   - HTTP concerns (the route adapter does)
@@ -41,7 +41,14 @@ import { recordWrite, type WrittenItem } from '../history-recorder.js'
 import { enumerateAssetStoragePaths } from './asset-paths.js'
 import { AssetManifestNotFoundError, AssetNameCollisionError, AssetStorageError } from './errors.js'
 import { rmIgnoreMissing } from '../providers/_rm-ignore-missing.js'
-import { manifestPath, readManifest, writeManifest, assetBytesPath, assetVariantBytesPath } from './manifest.js'
+import {
+  manifestPath,
+  readManifest,
+  writeManifest,
+  assetBytesPath,
+  assetPosterPath,
+  assetVariantBytesPath,
+} from './manifest.js'
 import { rewriteManifestAssetRef } from './rewrite-manifest-asset-ref.js'
 import { rebuildAssetRefs, type ItemRef } from './asset-deps.js'
 import { extFromMime } from './url.js'
@@ -130,17 +137,21 @@ export async function renameAsset(input: RenameAssetInput): Promise<RenameAssetR
     throw new AssetManifestNotFoundError(input.oldName)
   }
 
-  // Build the new manifest by swapping name + variant paths. Hash, size,
-  // dimensions, MIME, alt all carry over unchanged — bytes are identical.
+  // Build the new manifest by swapping name + variant and poster paths.
+  // Hash, size, dimensions, MIME, alt all carry over unchanged — bytes
+  // are identical.
   const newVariants: AssetVariant[] = oldManifest.variants.map(v => ({
     width: v.width,
     path: assetVariantBytesPath(input.newName, oldManifest.hash, ext, v.width),
     size: v.size,
   }))
+  const oldPosterRel = typeof oldManifest.poster === 'string' ? oldManifest.poster : undefined
+  const newPosterRel = oldPosterRel !== undefined ? assetPosterPath(input.newName, oldManifest.hash) : undefined
   const newManifest: AssetManifest = {
     ...oldManifest,
     name: input.newName,
     variants: newVariants,
+    ...(newPosterRel !== undefined ? { poster: newPosterRel } : {}),
   }
   const newBytesRel = assetBytesPath(input.newName, oldManifest.hash, ext)
   const newBytesAbs = `${input.assetsRoot}/${newBytesRel}`
@@ -205,37 +216,41 @@ export async function renameAsset(input: RenameAssetInput): Promise<RenameAssetR
   } catch (err) {
     throw new AssetStorageError('read', oldPaths.defaultBytes, err)
   }
+  // Variants and the poster, keyed by their new path.
   const variantBytes = new Map<string, Uint8Array>()
-  for (let i = 0; i < oldManifest.variants.length; i++) {
-    const oldVariantAbs = `${input.assetsRoot}/${oldManifest.variants[i]!.path}`
+  const copies = oldManifest.variants.map((v, i) => ({ from: v.path, to: newVariants[i]!.path }))
+  if (oldPosterRel !== undefined && newPosterRel !== undefined) copies.push({ from: oldPosterRel, to: newPosterRel })
+  for (const { from, to } of copies) {
+    const fromAbs = `${input.assetsRoot}/${from}`
     try {
-      variantBytes.set(`${input.assetsRoot}/${newVariants[i]!.path}`, await input.storage.readBytes(oldVariantAbs))
+      variantBytes.set(`${input.assetsRoot}/${to}`, await input.storage.readBytes(fromAbs))
     } catch (err) {
-      throw new AssetStorageError('read', oldVariantAbs, err)
+      throw new AssetStorageError('read', fromAbs, err)
     }
   }
 
   // Step 6 — record history BEFORE any writes. One revision covers:
   //   - new manifest at the new path
   //   - new bytes at the new path
-  //   - new variant bytes at the new paths
+  //   - new variant and poster bytes at the new paths
   //   - every rewritten ref-manifest
-  //   - old manifest, old bytes, old variants as deletions
+  //   - old manifest, old bytes, old variants, old poster as deletions
+  const oldOrderedPaths = [
+    oldPaths.defaultManifest,
+    oldPaths.defaultBytes,
+    ...oldPaths.defaultVariants,
+    ...(oldPaths.defaultPoster !== undefined ? [oldPaths.defaultPoster] : []),
+  ]
   if (input.history) {
     const items: WrittenItem[] = [
       // Adds (new locations)
       { path: newManifestAbs, content: `${JSON.stringify(newManifest, null, 2)}\n` },
       { path: newBytesAbs, content: primaryBytes },
-      ...newVariants.map(v => ({
-        path: `${input.assetsRoot}/${v.path}`,
-        content: variantBytes.get(`${input.assetsRoot}/${v.path}`)!,
-      })),
+      ...[...variantBytes].map(([path, content]) => ({ path, content })),
       // Ref rewrites
       ...rewrites.map(r => ({ path: r.path, content: r.serialized })),
       // Removals (old locations)
-      { path: oldPaths.defaultManifest, content: null },
-      { path: oldPaths.defaultBytes, content: null },
-      ...oldPaths.defaultVariants.map(p => ({ path: p, content: null })),
+      ...oldOrderedPaths.map(path => ({ path, content: null })),
     ]
     await recordWrite({
       history: input.history,
@@ -247,7 +262,7 @@ export async function renameAsset(input: RenameAssetInput): Promise<RenameAssetR
     })
   }
 
-  // Step 7 — copy bytes + variants to new paths (additive: old paths
+  // Step 7 — copy bytes + variants + poster to new paths (additive: old paths
   // still exist; no URLs break). Failure here surfaces the underlying
   // storage error; rollback of partial copies is best-effort by
   // letting the caller retry (idempotent: re-copy of identical bytes
@@ -303,8 +318,7 @@ export async function renameAsset(input: RenameAssetInput): Promise<RenameAssetR
   // than "manifest exists but bytes are missing." `assetPathsInRemovalOrder`
   // puts manifests last for a different reason (atomicity during delete);
   // here we want the manifest gone first so the "is it under the old name?"
-  // check resolves cleanly. Compose by hand rather than reusing the helper.
-  const oldOrderedPaths = [oldPaths.defaultManifest, oldPaths.defaultBytes, ...oldPaths.defaultVariants]
+  // check resolves cleanly. Composed by hand (above) rather than reusing the helper.
   for (const path of oldOrderedPaths) {
     try {
       await rmIgnoreMissing(input.storage, path)

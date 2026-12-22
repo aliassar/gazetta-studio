@@ -8,8 +8,24 @@
  * replacing it, so neither erases the other's fields (design-media.md M4).
  */
 
-/** Fields that describe an override's own bytes. Present together or not at all. */
-export const LOCALE_BYTE_FIELDS = ['hash', 'size', 'mime', 'width', 'height', 'variants', 'variantsStatus'] as const
+/**
+ * Fields that describe an override's own bytes. Present together or not
+ * at all, except the animation fields (`animated`, `frames`, `duration`,
+ * `poster`), which exist only when the override's bytes are animated.
+ */
+export const LOCALE_BYTE_FIELDS = [
+  'hash',
+  'size',
+  'mime',
+  'width',
+  'height',
+  'variants',
+  'variantsStatus',
+  'animated',
+  'frames',
+  'duration',
+  'poster',
+] as const
 
 /** Fields every manifest carries, which say nothing about the override. */
 const IDENTITY_FIELDS = new Set(['version', 'name'])

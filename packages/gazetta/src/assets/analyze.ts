@@ -38,6 +38,7 @@
  * Adding a new format-specific analyzer is one new module + one
  * registration. Ingest stays generic.
  */
+import type { Selector } from '../schema/dimensions.js'
 import type { AssetManifest } from '../schema/types.js'
 
 /**
@@ -120,6 +121,8 @@ export interface AnalyzerInput {
   assetName: string
   /** Asset hash. For supplementary file paths. */
   hash: string
+  /** Which language or theme version the bytes are; absent for the default. For supplementary file paths. */
+  selector?: Selector | null
   /** Source extension (`jpg`, `png`, `gif`, ...). For format-specific decisions. */
   ext: string
   /** Sniffed MIME — analyzers don't need to re-sniff. */

@@ -420,6 +420,7 @@ interface AssetUrlInput {
   variants: readonly AssetVariant[]
   width: number | null
   height: number | null
+  path?: string                  // a file stored with the bytes (the poster), relative to the assets root
 }
 
 interface CachePolicy {

@@ -53,6 +53,14 @@ export interface AssetUrlInput {
   width: number | null
   /** Source height in pixels. Null for non-images. */
   height: number | null
+  /**
+   * Set when the URL is for a file stored alongside the bytes rather
+   * than the bytes themselves: the file's path relative to the assets
+   * root, such as an animated image's poster (`hero-a3b2c1d4-poster.png`).
+   * `hash` and `selector` still describe the bytes it belongs to, and
+   * `ext` is this file's extension.
+   */
+  path?: string
 }
 
 /**

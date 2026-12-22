@@ -236,6 +236,12 @@ export interface LocaleBytesOverrideManifest {
   height: number | null
   /** Variant ladder for THIS locale's bytes. Empty when below smallest target width. */
   variants: readonly AssetVariant[]
+  /** Animation fields of THIS locale's bytes, same meaning as on `AssetManifest`. Absent for a still. */
+  animated?: boolean
+  frames?: number
+  duration?: number | null
+  /** First-frame poster of THIS locale's bytes (`{name}-{hash}.{locale}-poster.png`). */
+  poster?: string | null
   /** Optional metadata overrides — same as the metadata-only variant. */
   alt?: string | null
   focalPoint?: { x: number; y: number }

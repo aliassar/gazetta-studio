@@ -75,6 +75,18 @@ export function assetVariantBytesPath(
 }
 
 /**
+ * Where an animated image's first-frame poster lives, named like a
+ * variant of the same bytes:
+ *
+ * Default poster:   `{name}-{hash}-poster.png`
+ * Override poster:  `{name}-{hash}[.{locale}][.{theme}]-poster.png`
+ *                   (`.fr-poster.png`, `.dark-poster.png`, `.fr.dark-poster.png`)
+ */
+export function assetPosterPath(assetName: string, hash: string, selector?: Selector | null): string {
+  return `${assetName}-${hash}${selectorSuffix(selector ?? null)}-poster.png`
+}
+
+/**
  * Read an asset's default manifest. Thin alias for `readDefaultManifest`
  * — kept for callers that haven't migrated yet. New code should prefer
  * `readDefaultManifest` from `manifest-default.ts` directly so the

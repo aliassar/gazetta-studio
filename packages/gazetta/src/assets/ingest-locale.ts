@@ -11,6 +11,7 @@
  *   - `{name}.asset.{selector}.json` — locale-bytes manifest with own hash
  *   - `{name}-{hash}.{selector}.{ext}` — primary bytes for this locale
  *   - `{name}-{hash}.{selector}-{w}w.{ext}` — variant ladder for this locale
+ *   - `{name}-{hash}.{selector}-poster.png` — first frame, when the bytes are animated
  *
  * The default manifest at `{name}.asset.json` is unchanged. When the
  * locale manifest already exists, its metadata (alt, focal point, title,
@@ -27,11 +28,14 @@
  *
  * Compatibility rules per design-media.md:
  *   - Same kind as default (image override of image, etc.)
- *   - `animated` flag must match (out of v1 scope: animated detection
- *     deferred — today both default and override are static images)
+ *   - `animated` flag must match the default (design-media.md; not
+ *     enforced yet)
  *   - MIME may differ within the kind category (jpeg default + webp
  *     override is allowed; image → video is not)
  *   - Dimensions may differ (warning at upload time is a UX concern)
+ *
+ * `animated`, `frames`, `duration` and `poster` describe the override's
+ * own bytes, like on the default manifest.
  *
  * History recording mirrors `ingest.ts`: one revision per upload,
  * recorded BEFORE any writes so the recorder's first-time baseline
@@ -57,7 +61,7 @@ import { mimeCategory } from './kind-compat.js'
 import { assetBytesPath, assetVariantBytesPath, readManifest, writeLocaleManifest } from './manifest.js'
 import { localeManifestVariantFor } from './manifest-locale.js'
 import { withoutByteFields } from './locale-manifest-fields.js'
-import { runAnalyzers } from './analyze.js'
+import { type AnalysisResult, runAnalyzers } from './analyze.js'
 import { runPreprocessors, type UploadPreprocessor } from './preprocess.js'
 import { sniffMimeFromStream } from './mime-sniff.js'
 import { type UploadPolicy, validateUpload } from './validate.js'
@@ -155,23 +159,22 @@ export async function ingestLocaleBytes(input: IngestLocaleBytesInput): Promise<
   // Step 6 — image dimensions (per-locale: override may differ from default).
   const dims = overrideMime.startsWith('image/') ? await extractImageDimensions(buffer) : null
 
-  // Step 7 — generate variants in memory. Skip for vector formats
-  // (SVG) and animated images (multi-frame can't ladder-resize
-  // correctly). Animated detection uses the analyzer for parity
-  // with the default-ingest path; locale manifests don't carry
-  // animated fields today, but the variant skip still matters.
+  // Step 7 — analyze and generate variants in memory. Skip for vector
+  // formats (SVG). Animated images get the analyzer's animation fields
+  // and poster, like the default-ingest path, and no variants
+  // (multi-frame can't ladder-resize correctly).
   const generatedVariants: GeneratedVariant[] = []
+  let analysis: AnalysisResult = {}
   if (overrideMime.startsWith('image/') && overrideMime !== 'image/svg+xml') {
-    let isAnimated = false
     try {
-      const analysis = await runAnalyzers({
+      analysis = await runAnalyzers({
         bytes: buffer,
         assetName: input.assetName,
         hash,
         ext: bytesExt,
         mime: overrideMime,
+        selector: input.selector,
       })
-      isAnimated = analysis.manifestPatch?.animated === true
     } catch {
       // Analyzer failure is non-fatal at this layer — fall back to
       // assuming static + variants. Static analyzer would be the one
@@ -179,7 +182,7 @@ export async function ingestLocaleBytes(input: IngestLocaleBytesInput): Promise<
       // sharp can't process the image.
     }
 
-    if (!isAnimated) {
+    if (analysis.manifestPatch?.animated !== true) {
       try {
         const generated = await generateVariants(buffer)
         generatedVariants.push(...generated)
@@ -197,6 +200,15 @@ export async function ingestLocaleBytes(input: IngestLocaleBytesInput): Promise<
   }))
   const bytesRel = assetBytesPath(input.assetName, hash, bytesExt, input.selector)
   const bytesAbs = `${input.assetsRoot}/${bytesRel}`
+  const patch = analysis.manifestPatch
+  // Analyzer files (an animated image's poster) are written alongside the variants.
+  const extraFiles = [
+    ...generatedVariants.map(v => ({
+      abs: `${input.assetsRoot}/${assetVariantBytesPath(input.assetName, hash, bytesExt, v.width, input.selector)}`,
+      bytes: v.bytes,
+    })),
+    ...(analysis.supplementaryFiles ?? []).map(f => ({ abs: `${input.assetsRoot}/${f.path}`, bytes: f.bytes })),
+  ]
   const existing = await localeManifestVariantFor('embedded').read(
     input.storage,
     input.assetsRoot,
@@ -213,6 +225,11 @@ export async function ingestLocaleBytes(input: IngestLocaleBytesInput): Promise<
     width: dims?.width ?? null,
     height: dims?.height ?? null,
     variants: variantManifestEntries,
+    // Present only when the analyzer set them, so a still carries no animation keys.
+    ...(patch?.animated !== undefined ? { animated: patch.animated } : {}),
+    ...(patch?.frames !== undefined ? { frames: patch.frames } : {}),
+    ...(patch?.duration !== undefined ? { duration: patch.duration } : {}),
+    ...(patch?.poster !== undefined ? { poster: patch.poster } : {}),
   }
   const localeManifestPath = `${input.assetsRoot}/${input.assetName}.asset${selectorSuffix(input.selector)}.json`
 
@@ -225,10 +242,7 @@ export async function ingestLocaleBytes(input: IngestLocaleBytesInput): Promise<
     const items: WrittenItem[] = [
       { path: localeManifestPath, content: `${JSON.stringify(localeManifest, null, 2)}\n` },
       { path: bytesAbs, content: buffer },
-      ...generatedVariants.map(v => ({
-        path: `${input.assetsRoot}/${assetVariantBytesPath(input.assetName, hash, bytesExt, v.width, input.selector)}`,
-        content: v.bytes,
-      })),
+      ...extraFiles.map(f => ({ path: f.abs, content: f.bytes })),
     ]
     await recordWrite({
       history: input.history,
@@ -247,17 +261,16 @@ export async function ingestLocaleBytes(input: IngestLocaleBytesInput): Promise<
     throw new AssetStorageError('write', bytesAbs, err)
   }
 
-  // Step 10 — write variants with rollback on failure.
+  // Step 10 — write variants and the poster with rollback on failure.
   const writtenVariantPaths: string[] = []
-  for (const v of generatedVariants) {
-    const variantAbs = `${input.assetsRoot}/${assetVariantBytesPath(input.assetName, hash, bytesExt, v.width, input.selector)}`
+  for (const f of extraFiles) {
     try {
-      await input.storage.writeStream(variantAbs, byteStreamFrom(v.bytes))
+      await input.storage.writeStream(f.abs, byteStreamFrom(f.bytes))
     } catch (err) {
       await rollback(input.storage, [bytesAbs, ...writtenVariantPaths])
-      throw new AssetStorageError('write', variantAbs, err)
+      throw new AssetStorageError('write', f.abs, err)
     }
-    writtenVariantPaths.push(variantAbs)
+    writtenVariantPaths.push(f.abs)
   }
 
   // Step 11 — write the locale manifest last (the visible "this

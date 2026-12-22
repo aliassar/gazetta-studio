@@ -13,7 +13,7 @@
  *
  * Single responsibility: delete the override slice cleanly. Owns:
  *   - resolve the override slice from `enumerateAssetStoragePaths`
- *   - rm the slice's bytes + variants, then drop its manifest's byte
+ *   - rm the slice's bytes + variants + poster, then drop its manifest's byte
  *     fields (or the whole manifest when nothing else is in it)
  *   - record one history revision
  *
@@ -70,6 +70,7 @@ export async function removeOverride(input: RemoveOverrideInput): Promise<void> 
   const bytePaths: string[] = []
   if (slice.bytes !== null) bytePaths.push(slice.bytes)
   bytePaths.push(...slice.variants)
+  if (slice.poster !== undefined) bytePaths.push(slice.poster)
 
   const existing = await localeManifestVariantFor('embedded').read(
     input.storage,
