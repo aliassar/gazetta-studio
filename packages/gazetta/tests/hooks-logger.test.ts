@@ -106,4 +106,27 @@ describe('hook logger (#1382)', () => {
     const [infoLine] = parse(logSpy)
     expect(infoLine).toMatchObject({ level: 'info', message: 'from b', hookName: 'b', source: 'pkg-b' })
   })
+
+  it("a beforeSave handler's log call can't cancel the save, even with a value JSON can't write", async () => {
+    const reg = new HookRegistry()
+    const hook: BeforeSaveHook = async (_s, p, c) => {
+      c.log.info({ count: 1n }, 'bigint')
+      return p
+    }
+    reg.register('beforeSave', hook, { name: 'counter' }, 'site-local:counter')
+    await expect(dispatchBeforeSave(reg, SCOPE, { title: 'Hi' }, ctx())).resolves.toEqual({ title: 'Hi' })
+    const [line] = parse(logSpy)
+    expect(line).toMatchObject({ message: 'bigint', hookName: 'counter', count: '[could not be written]' })
+  })
+
+  it("a handler's fields can't replace the message, and an Error logs its name and message", async () => {
+    const reg = new HookRegistry()
+    const hook: AfterSaveHook = async (_s, _r, c) => {
+      c.log.error({ message: 'forged', err: new TypeError('boom') }, 'real')
+    }
+    reg.register('afterSave', hook, { name: 'notify' }, 'site-local:notify')
+    await dispatchAfterSave(reg, SCOPE, RESULT, ctx())
+    const [line] = parse(errorSpy)
+    expect(line).toMatchObject({ message: 'real', err: { name: 'TypeError', message: 'boom' } })
+  })
 })
