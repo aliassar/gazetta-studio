@@ -154,6 +154,11 @@ export const LocaleBytesManifestSchema = z.object({
   width: z.number().nullable(),
   height: z.number().nullable(),
   variants: z.array(AssetVariantSchema).readonly(),
+  /** This version's own animation fields; absent for a still. */
+  animated: z.boolean().optional(),
+  frames: z.number().optional(),
+  duration: z.number().nullable().optional(),
+  poster: z.string().nullable().optional(),
   alt: z.string().nullable().optional(),
   focalPoint: FocalPointSchema.optional(),
   title: z.string().optional(),

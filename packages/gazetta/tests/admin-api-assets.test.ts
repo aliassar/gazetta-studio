@@ -15,7 +15,7 @@ import { createFilesystemProvider } from '../src/providers/filesystem.js'
 import { principalMiddleware } from '../src/admin-api/middleware/principal.js'
 import { tempDir } from './_helpers/temp.js'
 import { ErrorResponseSchema } from '../src/admin-api/schemas/error.js'
-import { AssetReplaceFileResponseSchema } from '../src/admin-api/schemas/assets.js'
+import { AssetReplaceFileResponseSchema, LocaleBytesUploadResponseSchema } from '../src/admin-api/schemas/assets.js'
 
 /** A 400 answered as a problem body with exactly this `detail`. */
 async function expectBadRequest(res: Response, detail: string): Promise<void> {
@@ -800,6 +800,29 @@ describe('POST /api/assets/:name/locale-bytes', () => {
     const body = (await res.json()) as { manifest: { name: string; hash: string }; bytesPath: string }
     expect(body.manifest.name).toBe('hero')
     expect(body.bytesPath.endsWith('.fr.jpg')).toBe(true)
+  })
+
+  it('returns the animation fields of an animated language version', async () => {
+    const { app } = buildApp()
+    const bytes = await sharp([await gifFrame(255), await gifFrame(0)], { join: { animated: true } })
+      .gif({ delay: [100, 100] })
+      .toBuffer()
+    const file = { name: 'spinner.gif', bytes: new Uint8Array(bytes), type: 'image/gif' }
+    await app.request('/api/v1/assets', { method: 'POST', body: multipartForm({ file, name: 'spinner' }) })
+
+    const res = await app.request('/api/v1/assets/spinner/locale-bytes?locale=fr', {
+      method: 'POST',
+      body: multipartForm({ file }),
+    })
+
+    expect(res.status).toBe(201)
+    const { manifest } = LocaleBytesUploadResponseSchema.parse(await res.json())
+    expect(manifest).toMatchObject({
+      animated: true,
+      frames: 2,
+      duration: 200,
+      poster: `spinner-${manifest.hash}.fr-poster.png`,
+    })
   })
 
   it('400s when no selector is provided', async () => {
