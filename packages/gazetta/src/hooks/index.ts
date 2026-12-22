@@ -55,4 +55,6 @@ export {
 export type { BeforeReviewPhase, AfterReviewPhase } from './dispatch.js'
 export type { HookContribution, HookEntry } from './contribution.js'
 export { buildHookContext } from './context.js'
+export { createHookLogger } from './logger.js'
+export type { CreateHookLoggerOptions, HookLogEntry } from './logger.js'
 export type { HookFiringEmitter, HookFiringEvent } from './audit-emitter.js'

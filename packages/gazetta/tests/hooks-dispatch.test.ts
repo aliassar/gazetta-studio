@@ -391,7 +391,7 @@ describe('Cut 2 — upload dispatch', () => {
 })
 
 describe('Cut 2 — context passing', () => {
-  it('hooks receive the same HookContext instance', async () => {
+  it("hooks share the request's context; each gets its own logger", async () => {
     const r = new HookRegistry()
     const captured: HookContext[] = []
     const cap: BeforeSaveHook = async (_s, p, ctx) => {
@@ -402,8 +402,14 @@ describe('Cut 2 — context passing', () => {
     r.register('beforeSave', cap, { name: 'b' })
     const ctx = makeCtx()
     await dispatchBeforeSave(r, SCOPE, {}, ctx)
-    expect(captured[0]).toBe(ctx)
-    expect(captured[1]).toBe(ctx)
+    for (const seen of captured) {
+      expect(seen.principal).toBe(ctx.principal)
+      expect(seen.requestId).toBe(ctx.requestId)
+      expect(seen.now).toBe(ctx.now)
+      expect(seen.storage).toBe(ctx.storage)
+      expect(seen.site).toBe(ctx.site)
+    }
+    expect(captured[0].log).not.toBe(captured[1].log)
   })
 
   it('hooks receive the scope as first arg unchanged', async () => {

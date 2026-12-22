@@ -43,7 +43,7 @@ The admin checks `admin.hooks` when it starts and refuses to start on a malforme
 
 `afterPublish` fires once per destination target, after the publish routes (`POST /api/v1/publish`, `POST /api/v1/publish/stream`) write to it, and receives `{ target, itemsPublished, itemsFailed }`. `itemsPublished` lists everything the publish wrote to that target: the items you asked for plus the dependencies it added, such as the fragments a page uses and, on a static target, every page that bakes a published fragment. `itemsFailed` lists only the items that didn't reach the target, each with its reason; when the whole target fails before any item is tried, every item is listed there with the target's error. A CDN-purge hook can purge from `itemsPublished`. A target that requires publish approval gets requests instead of a publish, so `afterPublish` doesn't fire for it.
 
-`before*` hooks return the (possibly mutated) payload. Throwing from a `before*` hook **cancels** the operation — the audit log records the cancellation, and the admin shows the hook's name and the message it threw. `after*` hooks return `void`; their failures log but never propagate to the caller.
+`before*` hooks return the (possibly mutated) payload. Throwing from a `before*` hook **cancels** the operation — the audit log records the cancellation, and the admin shows the hook's name and the message it threw. `after*` hooks return `void`; a failure writes an error line to the server log (see [Logging](#logging)) but never propagates to the caller.
 
 `afterLoad` is the one `after*` hook that returns a value: the (possibly enriched) payload the admin receives when it opens a page or fragment. Its handlers chain like `before*` hooks, but a handler that throws or times out can't stop the page or fragment from opening: Gazetta logs the failure, records it in the audit log (`hook-fired` with outcome `hook-cancelled` or `timeout`), skips that handler's change and passes the payload on to the next handler.
 
@@ -132,13 +132,25 @@ interface HookContext {
   target: TargetName                // active target name
   requestId: string                 // correlates with audit log + logs
   now: Date                         // request timestamp (deterministic across hooks in this request)
-  log: HookLogger                   // scoped logger
+  log: HookLogger                   // structured logger for this hook (see Logging)
   site: SiteConfig                  // read-only site config
   storage: ReadOnlyStorageProvider  // read-only storage handle
 }
 ```
 
 Hooks can **read** from storage but cannot **write** to it. Writes happen via the operation that fired the hook — mutate the returned payload from a `before*` hook and the operation persists it.
+
+## Logging
+
+`ctx.log` has `debug`, `info`, `warn` and `error`, each taking an object of fields, a message, or both:
+
+```ts
+ctx.log.info({ slug }, 'slug derived')
+```
+
+Each call writes one JSON line: `info` to stdout, `warn` and `error` to stderr (`debug` lines are dropped). Every line carries `timestamp`, `level`, `message`, your fields, the request's `requestId`, and the hook's `hookName`, `phase` and `source`, with `module` set to `hook.<source>`, so two hooks' lines can be told apart. Your fields can't replace `requestId`, `hookName`, `phase`, `source` or `module`. Don't log tokens, content or email addresses.
+
+When an `after*` hook throws or times out, Gazetta writes one error line with `module: "hooks"`, the hook's `hookName`, `phase` and `source`, `timeout`, and the error's name and message.
 
 ## Composition
 
@@ -170,7 +182,7 @@ Each handler has a default 5-second timeout. Override per-entry:
 options: { name: 'slow-enrichment', timeout: 30000 }   // 30 seconds
 ```
 
-A `before*` timeout cancels the operation (same as a thrown error). An `after*` timeout logs and the operation result still returns to the caller; for `afterLoad`, that's the payload without the timed-out handler's change.
+A `before*` timeout cancels the operation (same as a thrown error). An `after*` timeout writes an error line to the server log and the operation result still returns to the caller; for `afterLoad`, that's the payload without the timed-out handler's change.
 
 ## Audit metadata
 

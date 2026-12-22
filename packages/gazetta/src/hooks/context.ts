@@ -29,11 +29,12 @@
  * design open question 2 from design-hooks.md — accepted with the
  * Proxy approach for less code duplication.
  *
- * # Logger fallback
+ * # Logger
  *
- * Until the logging foundation lands, the context's `log` field is
- * a no-op logger. design-hooks.md notes this: "v1 hooks dispatch
- * supplies a no-op logger or pino child as available."
+ * Without a `log` option the context gets a structured JSON logger
+ * (`createHookLogger`) bound to the request's `requestId`. Dispatch
+ * gives each handler its own copy that also names the hook, phase
+ * and source.
  *
  * # SOLID lenses
  *
@@ -47,14 +48,8 @@ import type { Principal } from '../auth/types.js'
 import type { StorageProvider } from '../types.js'
 import type { ReadOnlyStorageProvider } from './storage.js'
 import type { HookFiringEmitter } from './audit-emitter.js'
+import { createHookLogger } from './logger.js'
 import type { HookContext, HookLogger, ReadOnlySiteConfig } from './types.js'
-
-const NOOP_LOGGER: HookLogger = {
-  debug: () => {},
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-}
 
 export interface BuildHookContextOptions {
   principal: Principal
@@ -65,7 +60,7 @@ export interface BuildHookContextOptions {
   requestId: string
   /** Request timestamp; deterministic for all hooks in this request. */
   now?: Date
-  /** Logger; defaults to no-op until logging foundation lands. */
+  /** Logger; defaults to a structured JSON logger bound to `requestId`. */
   log?: HookLogger
   /** Read-only site config. */
   site: ReadOnlySiteConfig
@@ -91,7 +86,7 @@ export function buildHookContext(opts: BuildHookContextOptions): HookContext {
     requestId: opts.requestId,
     auditEmit: opts.auditEmit,
     now: opts.now ?? new Date(),
-    log: opts.log ?? NOOP_LOGGER,
+    log: opts.log ?? createHookLogger({ bindings: { requestId: opts.requestId } }),
     site: opts.site,
     storage: makeReadOnlyStorage(opts.storage),
   }
