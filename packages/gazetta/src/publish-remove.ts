@@ -43,8 +43,7 @@ export interface RemovalContext {
 }
 
 export type RemovalResult =
-  | { readonly ok: true; readonly filesRemoved: number }
-  | { readonly ok: false; readonly reason: string }
+  { readonly ok: true; readonly filesRemoved: number } | { readonly ok: false; readonly reason: string }
 
 /** Why a ref can't be removed safely, or null when it can. No path is built from a rejected ref. */
 function invalidRemovalReason(ref: PublishRemovalRef): string | null {

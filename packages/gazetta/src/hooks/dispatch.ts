@@ -206,19 +206,11 @@ export async function dispatchAfterUpload(
 
 /** The review-lifecycle `before*` phases (design-review-workflow.md "Hook firings"). */
 export type BeforeReviewPhase =
-  | 'beforeSubmitForReview'
-  | 'beforeApprove'
-  | 'beforeReject'
-  | 'beforePublishRequest'
-  | 'beforePublishApprove'
+  'beforeSubmitForReview' | 'beforeApprove' | 'beforeReject' | 'beforePublishRequest' | 'beforePublishApprove'
 
 /** The review-lifecycle `after*` phases. */
 export type AfterReviewPhase =
-  | 'afterSubmitForReview'
-  | 'afterApprove'
-  | 'afterReject'
-  | 'afterPublishRequest'
-  | 'afterPublishApprove'
+  'afterSubmitForReview' | 'afterApprove' | 'afterReject' | 'afterPublishRequest' | 'afterPublishApprove'
 
 /** Chain a review-lifecycle `before*` phase. A throwing handler cancels the transition. */
 export async function dispatchBeforeReviewTransition(

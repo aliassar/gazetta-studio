@@ -96,8 +96,7 @@ export interface PublishApprovalGateInput {
 }
 
 export type PublishApprovalGateOutcome =
-  | { readonly kind: 'pass' }
-  | { readonly kind: 'requested'; readonly requests: readonly PublishRequestRecord[] }
+  { readonly kind: 'pass' } | { readonly kind: 'requested'; readonly requests: readonly PublishRequestRecord[] }
 
 export async function publishApprovalGate(input: PublishApprovalGateInput): Promise<PublishApprovalGateOutcome> {
   const { targetName, targetConfig, requester } = input

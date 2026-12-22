@@ -23,10 +23,7 @@ import { API_BASE } from '../api/_request.js'
 import { type DraftIdentity, type DraftStore, ownerOf } from './types.js'
 
 export type IdentityAnswer =
-  | { kind: 'known'; identity: DraftIdentity }
-  | { kind: 'offline' }
-  | { kind: 'unreachable' }
-  | { kind: 'unknown' }
+  { kind: 'known'; identity: DraftIdentity } | { kind: 'offline' } | { kind: 'unreachable' } | { kind: 'unknown' }
 
 const DEFAULT_TIMEOUT_MS = 3000
 

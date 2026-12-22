@@ -70,8 +70,7 @@ export type ReviewTransitionError =
   | { code: 'disabled'; reason: string }
 
 export type ReviewTransitionResult =
-  | { ok: true; next: ReviewStateSnapshot }
-  | { ok: false; error: ReviewTransitionError }
+  { ok: true; next: ReviewStateSnapshot } | { ok: false; error: ReviewTransitionError }
 
 /**
  * On-disk state file shape — the JSON stored at

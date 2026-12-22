@@ -101,13 +101,7 @@ export type AuditAction =
  * closed-enum.
  */
 export type AuditOutcome =
-  | 'success'
-  | 'forbidden'
-  | 'validation-failed'
-  | 'unauthenticated'
-  | 'hook-cancelled'
-  | 'timeout'
-  | 'write-failed'
+  'success' | 'forbidden' | 'validation-failed' | 'unauthenticated' | 'hook-cancelled' | 'timeout' | 'write-failed'
 
 /**
  * Snapshot of the principal at decision time — never a live

@@ -29,9 +29,7 @@
  */
 
 export type ReviewerVerdict =
-  | { kind: 'approve'; reasoning: string }
-  | { kind: 'reject'; note: string }
-  | { kind: 'needs-human'; note: string }
+  { kind: 'approve'; reasoning: string } | { kind: 'reject'; note: string } | { kind: 'needs-human'; note: string }
 
 const VERDICT_LINE = /^\s*VERDICT:\s*(APPROVE|REJECT|NEEDS_HUMAN)\s*$/m
 /**

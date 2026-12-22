@@ -86,10 +86,7 @@ export interface ApprovedElevation {
 }
 
 export type DecideResult =
-  | { status: 'ok'; login: PendingLogin }
-  | { status: 'not-found' }
-  | { status: 'expired' }
-  | { status: 'decided' }
+  { status: 'ok'; login: PendingLogin } | { status: 'not-found' } | { status: 'expired' } | { status: 'decided' }
 
 /** Unambiguous upper-case letters and digits (no I, L, O, U, 0, 1). */
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'

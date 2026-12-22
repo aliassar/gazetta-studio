@@ -10,8 +10,7 @@
 import type { GraphqlClient } from './cut-landing.js'
 
 export type IssueClaim =
-  | { kind: 'assignee'; login: string }
-  | { kind: 'pull-request'; number: number; author: string | null }
+  { kind: 'assignee'; login: string } | { kind: 'pull-request'; number: number; author: string | null }
 
 type LinkedPr = {
   __typename?: string

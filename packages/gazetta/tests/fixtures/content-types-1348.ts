@@ -31,17 +31,7 @@ type Primitive = Assert<Equal<R['title'], string | undefined>>
 type Unbranded = Assert<Equal<Content<{ _asset: string }>, { _asset: string }>>
 type Union = Assert<Equal<Content<z.infer<ReturnType<typeof embeddedAsset>> | string>, ResolvedEmbeddedAsset | string>>
 export type Checks =
-  | Same
-  | Optional
-  | Nullable
-  | Nullish
-  | Array
-  | OptionalArray
-  | Font
-  | Nested
-  | Primitive
-  | Unbranded
-  | Union
+  Same | Optional | Nullable | Nullish | Array | OptionalArray | Font | Nested | Primitive | Unbranded | Union
 
 const anySchema = z.any()
 const anyFieldSchema = z.object({ value: z.any() })

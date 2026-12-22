@@ -171,13 +171,7 @@ export interface SaveAuditFailed {
  * decision in Q1.
  */
 export type SaveResult =
-  | SaveOk
-  | SaveStale
-  | SaveEditLocked
-  | SaveArchived
-  | SaveValidationFailed
-  | SaveHookCancelled
-  | SaveAuditFailed
+  SaveOk | SaveStale | SaveEditLocked | SaveArchived | SaveValidationFailed | SaveHookCancelled | SaveAuditFailed
 
 /**
  * A save assembled by its per-kind wrapper (`preparePageSave`,

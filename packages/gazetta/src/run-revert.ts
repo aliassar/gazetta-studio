@@ -70,8 +70,7 @@ export type RevertOutcome =
 
 /** What archiving a created item came to. */
 export type ArchiveOutcome =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly inUse: boolean; readonly reason: string }
+  { readonly ok: true } | { readonly ok: false; readonly inUse: boolean; readonly reason: string }
 
 export interface RevertRunInput {
   readonly plan: readonly PlannedItem[]

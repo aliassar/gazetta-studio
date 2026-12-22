@@ -16,12 +16,7 @@
  */
 
 export type Angle =
-  | 'review-diff'
-  | 'review-architecture'
-  | 'review-security'
-  | 'review-tests'
-  | 'review-types'
-  | 'review-comments'
+  'review-diff' | 'review-architecture' | 'review-security' | 'review-tests' | 'review-types' | 'review-comments'
 
 export const ALL_ANGLES: readonly Angle[] = [
   'review-diff',

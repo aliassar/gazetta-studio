@@ -62,6 +62,9 @@ export const audioAnalyzer: UploadAnalyzer = {
           skipPostHeaders: true,
         },
       )
+      // Since music-metadata 13.6, bytes it can't parse resolve with an
+      // empty `format` instead of throwing; no container means unparseable.
+      if (meta.format.container === undefined) return {}
       durationSec = typeof meta.format.duration === 'number' ? meta.format.duration : undefined
     } catch {
       // Malformed audio header — bail out with no enrichment. The

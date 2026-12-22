@@ -85,8 +85,7 @@ export async function serveStatic(dir: string): Promise<StaticServer> {
 }
 
 export type StorybookResult =
-  | { kind: 'served'; url: string; outputDir: string; stop(): Promise<void> }
-  | { kind: 'skipped'; reason: string }
+  { kind: 'served'; url: string; outputDir: string; stop(): Promise<void> } | { kind: 'skipped'; reason: string }
 
 /** `npm run build-storybook` into `outputDir`, then serve it. Never throws. */
 export async function startStorybook(o: {
