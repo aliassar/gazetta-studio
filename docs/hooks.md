@@ -39,7 +39,7 @@ Seven content / publish / upload phases ship in v1, plus ten review-lifecycle ph
 
 The upload hooks also fire when an asset's file is replaced (**Replace file**, `POST /api/v1/assets/:name/replace-file`): a `beforeUpload` hook sees the new file and can change or refuse it, and `afterUpload` sees the result. The asset keeps its name, so a rename in `beforeUpload` is ignored there.
 
-`before*` hooks return the (possibly mutated) payload. Throwing from a `before*` hook **cancels** the operation — the audit log records the cancellation, and the user sees the failure. `after*` hooks return `void`; their failures log but never propagate to the caller.
+`before*` hooks return the (possibly mutated) payload. Throwing from a `before*` hook **cancels** the operation — the audit log records the cancellation, and the admin shows the hook's name and the message it threw. `after*` hooks return `void`; their failures log but never propagate to the caller.
 
 `afterLoad` is the one `after*` hook that returns a value: the (possibly enriched) payload the admin receives when it opens a page or fragment. Its handlers chain like `before*` hooks, but a handler that throws or times out can't stop the page or fragment from opening: Gazetta logs the failure, records it in the audit log (`hook-fired` with outcome `hook-cancelled` or `timeout`), skips that handler's change and passes the payload on to the next handler.
 

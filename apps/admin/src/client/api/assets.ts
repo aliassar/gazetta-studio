@@ -22,6 +22,7 @@ import {
 } from 'gazetta/admin-api/schemas'
 import type { AssetSummary } from 'gazetta/schema'
 import { apiUrl, authHeaders } from './_request.js'
+import { problemMessage } from './client.js'
 
 export { AssetInUseError, AssetKindMismatchError }
 export type { AssetRef }
@@ -289,7 +290,7 @@ function assetErrorFromBody(
   body: { code?: string; detail?: string },
   fallbackPrefix: string,
 ): AssetApiError {
-  return new AssetApiError(body.detail ?? `${fallbackPrefix}: ${res.status}`, res.status, body.code)
+  return new AssetApiError(problemMessage(res, body, fallbackPrefix), res.status, body.code)
 }
 
 /**
