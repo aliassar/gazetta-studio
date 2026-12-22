@@ -45,7 +45,7 @@ import { computeAssetHashes, fragmentAssetRefs } from '../asset-hashes.js'
 import { collectAssetRefs } from '../assets/scan-manifest-for-asset.js'
 import type { AdminCache } from '../cache/types.js'
 import type { ContentRoot } from '../content-root.js'
-import { type ResolvedLocales, resolveSiteLocales } from '../locale.js'
+import { resolveSiteLocales } from '../locale.js'
 import { findDependentsFromSidecars } from '../publish.js'
 import { renderPageForAnalysis } from '../render-for-analysis.js'
 import { lookupFragmentForLocale } from '../resolver.js'
@@ -171,13 +171,12 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
     site: Site,
     routes: string,
     assets: AssetHashReader,
+    fragments: FragmentHashReader,
     item: SavedItem,
     manifest: PageManifest | FragmentManifest,
   ): Promise<Issue[]> {
     const hash =
-      hashManifestStable(manifest) +
-      (await assets.fingerprint(item, manifest)) +
-      fragmentFingerprint(site, item, manifest)
+      hashManifestStable(manifest) + (await assets.fingerprint(item, manifest)) + fragments.fingerprint(item, manifest)
     const validators = registry.forStage('background')
     const routeReaders = validators.filter(v => v.readsRoutes)
     const ownManifest = validators.filter(v => !v.readsRoutes)
@@ -279,6 +278,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
     // Every asset any item uses, read in one go: a page's fragments are
     // among the fragments listed here.
     const assets = assetHashReader(site, contentRoot)
+    const fragments = fragmentHashReader(site)
     await assets.prefetch(
       [...pageEntries.map(e => e.page), ...fragmentEntries.map(e => e.fragment)].flatMap(m => [...collectAssetRefs(m)]),
     )
@@ -289,14 +289,14 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       const item = savedItemFor('page', entry.name, entry.page.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
-      await validateItem(site, routes, assets, item, entry.page)
+      await validateItem(site, routes, assets, fragments, item, entry.page)
       scanned++
     }
     for (const entry of fragmentEntries) {
       const item = savedItemFor('fragment', entry.name, entry.fragment.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
-      await validateItem(site, routes, assets, item, entry.fragment)
+      await validateItem(site, routes, assets, fragments, item, entry.fragment)
       scanned++
     }
 
@@ -359,6 +359,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
 
     const targets = await targetsForCause(cause, site, contentRoot)
     const assets = assetHashReader(site, contentRoot)
+    const fragments = fragmentHashReader(site)
     const toCheck = targets.flatMap(target => {
       const manifest = manifestForItem(site, target)
       return manifest ? [{ target, manifest }] : [] // item disappeared between save and rescan
@@ -367,7 +368,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
     const done = new Set<string>()
     for (const { target, manifest } of toCheck) {
       done.add(target.itemPath)
-      await validateItem(site, routes, assets, target, manifest)
+      await validateItem(site, routes, assets, fragments, target, manifest)
       scanned++
     }
 
@@ -383,7 +384,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
         live.add(item.itemPath)
         if (done.has(item.itemPath)) continue
         done.add(item.itemPath)
-        await validateItem(site, routes, assets, item, entry.page)
+        await validateItem(site, routes, assets, fragments, item, entry.page)
         scanned++
       }
       for (const path of [...issuesByItem.keys()]) {
@@ -511,52 +512,53 @@ function assetHashReader(site: Site, contentRoot: ContentRoot): AssetHashReader 
   return { refsOf, prefetch, fingerprint }
 }
 
-/**
- * Cache-key suffix from the fragments an item uses (#2041), directly or
- * nested, resolved for the item's language and through archive aliases the
- * way rendering resolves them (`flattenStaticPageDeps`). A missing fragment
- * keys as missing, so deleting, restoring or editing a fragment invalidates
- * the items that use it. Empty when the item uses none.
- */
-function fragmentFingerprint(site: Site, item: SavedItem, manifest: PageManifest | FragmentManifest): string {
-  const hashes = fragmentHashesFor(site, item.locale)
-  const ctx = { site, locale: item.locale, resolvedLocales: hashes.resolvedLocales }
-  const { fragments } = flattenStaticPageDeps(site, manifest, ctx)
-  if (fragments.size === 0) return ''
-  const parts = [...fragments].sort().map(name => {
-    let hash = hashes.byName.get(name)
-    if (hash === undefined) {
-      const fragment = lookupFragmentForLocale(name, ctx)
-      hash = fragment ? hashManifestStable(fragment) : '-'
-      hashes.byName.set(name, hash)
-    }
-    return `${name}=${hash}`
-  })
-  return `:fragments:${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)}`
+/** Reads fragment manifest hashes for one scan pass; see {@link fragmentHashReader}. */
+interface FragmentHashReader {
+  /** Cache-key suffix from the hashes of the fragments the item uses; empty when it uses none. */
+  fingerprint(item: SavedItem, manifest: PageManifest | FragmentManifest): string
 }
 
-// Fragment manifest hashes per loaded site and language. Each scan pass
-// loads a fresh site, so a pass hashes each fragment at most once per language.
-const fragmentHashCache = new WeakMap<
-  Site,
-  { resolvedLocales: ResolvedLocales | undefined; byLocale: Map<string, Map<string, string>> }
->()
-
-function fragmentHashesFor(
-  site: Site,
-  locale: string | undefined,
-): { resolvedLocales: ResolvedLocales | undefined; byName: Map<string, string> } {
-  let entry = fragmentHashCache.get(site)
-  if (!entry) {
-    entry = { resolvedLocales: resolveSiteLocales(site.manifest) ?? undefined, byLocale: new Map() }
-    fragmentHashCache.set(site, entry)
+/**
+ * Fragment hashes for the cache key (#2041): every fragment an item uses,
+ * directly or nested, resolved through archive aliases the way rendering
+ * resolves them (`flattenStaticPageDeps`). A language version keys on both
+ * the default-language and its own version of each fragment, and on the
+ * fragments either walk reaches: rendering reads its own language, while
+ * reference validators read the default manifests. A missing fragment keys
+ * as missing, so deleting, restoring or editing a fragment invalidates the
+ * items that use it. Built once per scan pass, like {@link assetHashReader},
+ * so each fragment is hashed at most once per language per pass.
+ */
+function fragmentHashReader(site: Site): FragmentHashReader {
+  const resolvedLocales = resolveSiteLocales(site.manifest) ?? undefined
+  const byLocale = new Map<string, Map<string, string>>()
+  function hashOf(name: string, locale: string | undefined): string {
+    let byName = byLocale.get(locale ?? '')
+    if (!byName) {
+      byName = new Map()
+      byLocale.set(locale ?? '', byName)
+    }
+    let hash = byName.get(name)
+    if (hash === undefined) {
+      const fragment = lookupFragmentForLocale(name, { site, locale, resolvedLocales })
+      hash = fragment ? hashManifestStable(fragment) : '-'
+      byName.set(name, hash)
+    }
+    return hash
   }
-  let byName = entry.byLocale.get(locale ?? '')
-  if (!byName) {
-    byName = new Map()
-    entry.byLocale.set(locale ?? '', byName)
+  function fingerprint(item: SavedItem, manifest: PageManifest | FragmentManifest): string {
+    const locale = item.locale
+    const names = flattenStaticPageDeps(site, manifest).fragments
+    if (locale) {
+      for (const name of flattenStaticPageDeps(site, manifest, { locale, resolvedLocales }).fragments) names.add(name)
+    }
+    if (names.size === 0) return ''
+    const parts = [...names]
+      .sort()
+      .map(name => `${name}=${hashOf(name, undefined)}${locale ? `/${hashOf(name, locale)}` : ''}`)
+    return `:fragments:${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)}`
   }
-  return { resolvedLocales: entry.resolvedLocales, byName }
+  return { fingerprint }
 }
 
 /**
