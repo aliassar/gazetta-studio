@@ -80,7 +80,7 @@ import { redirectRoutes } from './routes/redirects.js'
 import { reviewRoutes } from './routes/review.js'
 import { warnOnCapabilityGaps } from '../runtime/capability-gap-warnings.js'
 import { isArchived } from '../archive-helpers.js'
-import { HookRegistry, type HookContribution } from '../hooks/index.js'
+import { HookRegistry, validateHookContributions, type HookContribution, type HookWarnSink } from '../hooks/index.js'
 
 export interface BuildHooksRegistryOptions {
   /**
@@ -94,6 +94,8 @@ export interface BuildHooksRegistryOptions {
    * via per-entry options.
    */
   contributions?: ReadonlyArray<HookContribution>
+  /** Receives a warning for each entry on a phase that isn't fired yet. */
+  warn?: HookWarnSink
 }
 
 /**
@@ -106,6 +108,8 @@ export interface BuildHooksRegistryOptions {
  * both wire identically through `admin.hooks` in `site.config.ts`.
  *
  * Sequence:
+ *   0. Validate the contributions (`validateHookContributions`);
+ *      a malformed one fails boot with a message naming it.
  *   1. For each contribution → for each `hooks[i]` entry →
  *      register with the contribution's source identity.
  *   2. Seal — subsequent registrations throw
@@ -117,7 +121,7 @@ export interface BuildHooksRegistryOptions {
 export async function buildHooksRegistry(opts: BuildHooksRegistryOptions = {}): Promise<HookRegistry> {
   const registry = new HookRegistry()
   if (opts.contributions) {
-    for (const contribution of opts.contributions) {
+    for (const contribution of validateHookContributions(opts.contributions, opts.warn)) {
       for (const entry of contribution.hooks) {
         // Default factory-supplied hook priority to the factory
         // band (100). Per-entry options.priority overrides.

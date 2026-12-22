@@ -560,7 +560,7 @@ async function onUploadComplete(result) {
 
 Bytes leave the admin process when the suggester calls a SaaS adapter. Operators choosing Anthropic/OpenAI accept that asset bytes are sent to those providers' servers, subject to those providers' data-handling policies. Ollama operators keep bytes local.
 
-**Documented prominently** in `docs/content-assets.md` (AI alt section): "When using Anthropic or OpenAI, asset bytes are sent to the provider for description. Use Ollama for self-hosted privacy."
+**Documented prominently** in `docs/ai-alt-text.md` (Privacy section): "When using Anthropic or OpenAI, asset bytes are sent to the provider for description. Use Ollama for self-hosted privacy."
 
 ### Content moderation
 

@@ -1,37 +1,62 @@
 # Content Authoring with Assets
 
-How to use the asset library as a content author. Upload, organize,
-override per locale, set focal points, fix alt text — what each
-affordance does and when to use it.
+How to use the asset library as a content author: upload images and
+audio, write alt text, set focal points, add language versions, and pick
+assets in the page editor.
 
-For the design model, see [`.claude/rules/design-media.md`](../.claude/rules/design-media.md).
+Assets can only be changed on an **editable** target (usually `local`);
+on other targets uploads and edits are refused. They reach other
+targets when you publish a page or fragment that uses them: publish
+copies each asset it uses, with its language versions, and an asset
+edit (new file, alt text, focal point) marks the pages that use it as
+changed, so the next publish sends it.
 
 ## Opening the library
 
-Three entry points, all stay synced with the active target:
+Two ways in, both showing the assets on the **active target**:
 
 | Where | When |
 |---|---|
-| **`Cmd+L` / `Ctrl+L`** | Anywhere in the admin |
-| **Asset picker** in a page editor | A schema field declares `embeddedAsset()` / `downloadable()` / `fontAsset()` |
-| **Active-target menu → Asset library** | Manual entry from the top bar |
+| **`Cmd+L` / `Ctrl+L`** | Anywhere in the admin; the same keys close it |
+| **Asset picker** in a page editor | A template field that takes an asset (see "Picking assets in the page editor") |
 
-The library shows assets on the **active target** — switch targets in
-the top bar and the library refreshes.
+The library opens over the admin. It loads the active target's assets
+each time it opens, so to see another target's assets, close it, switch
+targets in the top bar, and open it again.
 
 ## Uploading
 
-Drag-and-drop into the upload zone or click to pick files. JPEG, PNG
-and still GIF uploads get smaller versions (400, 800, 1200 and 1600
-pixels wide, up to the image's own width) in the same format. Animated
-GIFs and SVGs don't: an animated GIF would lose its animation, and an
-SVG scales on its own. SVGs are sanitized before storage (script tags, event
-handlers, external `href`s, CSS that loads from another site, and
-oversized embedded base64 are all stripped or rejected).
+Uploads accept these file types, up to 50 MB each (operators can change
+the limit per target with `targets.<name>.assets.maxBytes`):
 
-Each upload becomes one **history revision** — `Cmd+Z`-equivalent
-undo via the history panel. Bulk drops produce one revision per file
-so you can selectively roll back.
+| Kind | Types |
+|---|---|
+| Images | `image/jpeg`, `image/png`, `image/gif`, `image/svg+xml` |
+| Audio | `audio/mpeg`, `audio/wav`, `audio/x-wav`, `audio/flac`, `audio/x-flac`, `audio/ogg`, `audio/opus`, `audio/aac`, `audio/mp4`, `audio/x-m4a` |
+
+Other files (PDF and other documents, video, WebP, fonts) are refused.
+
+Drag files into the upload zone, or click it to pick JPEG and PNG
+files: the file picker offers only those two, so SVG, GIF and audio
+files upload by drag and drop only.
+
+JPEG, PNG and still GIF uploads get smaller versions (400, 800, 1200
+and 1600 pixels wide, up to the image's own width) in the same format,
+made during the upload; if they can't be made, the upload fails.
+Animated GIFs and SVGs don't: an animated GIF would lose its animation,
+and an SVG scales on its own. SVGs are sanitized before storage (script
+tags, event handlers, external `href`s, CSS that loads from another
+site, and oversized embedded base64 are all stripped or rejected).
+
+The asset's name comes from the file name: lowercased, with any other
+characters turned into `-` (`Hero Image.jpg` becomes `hero-image`). You
+can't choose it in the upload zone, and the admin has no rename yet, so
+rename files before uploading them.
+
+On a target that keeps history, each upload records one **history revision**. History's
+**Restore** returns the whole target to that revision, undoing every
+later change on it, page edits included; there's no undo for one upload
+on its own.
 
 ### Alt text at upload (optional)
 
@@ -49,27 +74,29 @@ Three behaviors:
 - **Skip / close library** → alt stays `null`; the library card shows
   an amber "ALT" badge so you can fix it later
 
-Alt is non-blocking at upload — fill it now, fill it later via the
-detail pane, or override per-use on each page that references the asset.
+Alt is non-blocking at upload — fill it now, or later in the detail
+pane. Giving one page its own alt for an asset isn't available in the
+admin yet.
 
 The upload row always fills the **default language's** alt, even while
 another language is active: the field is then labelled with the default
 language ("Alt text (English)"). Add other languages' alt in the detail
 pane (see "Editing alt").
 
-If AI alt-text is configured for the target (see "AI alt-text"
+If AI alt text is set up for the target (see "AI alt text"
 below), the input pre-fills with a model-generated description after
 upload. Type into the input to override; the in-flight suggestion
 aborts when you start typing.
 
 Uploading a file under the name of an existing asset replaces that
-asset's file. The asset keeps its alt text and focal point, unless you
-type a new alt text in the upload row.
+asset's file, without asking, when the default language is active. The
+asset keeps its alt text and focal point, unless you type one in the
+upload row or AI alt text suggests one.
 
-### Locale-bytes upload (when active locale ≠ default)
+### Same name in another language
 
-If the **active locale** is not the site's default locale, and you
-drag a file whose name matches an existing asset, the admin asks:
+If another language is active and you drag a file whose name matches
+an existing asset, the admin asks:
 
 | Choice | What happens |
 |---|---|
@@ -108,15 +135,18 @@ Dimensions   1920 × 1080
 Alt          [ Mountain sunset ] ☐ Decorative
 Focal point  [ ⊕ ]                  50% × 30%   Reset
              ▢ ▢ ▢ ▢                            (1:1, 16:9, 4:5, 9:16 previews)
+Uploaded     2026-04-22 14:23
 ─────────────────
 LOCALE BYTES
 [Default]    en    245 KB · 1920×1080
 [fr]         override                       Remove override
 + Add ar version
 ─────────────────
-Uploaded     2026-04-22 14:23
 [ Replace file ]                    [ Delete ]
 ```
+
+The thumbnail and the focal-point editor show for JPEG and PNG images
+only; SVG and GIF assets have neither.
 
 ### Editing alt
 
@@ -144,121 +174,38 @@ without a save of their own. (That check reads the default alt only, so
 a French alt doesn't clear it.) Replacing, renaming or deleting an asset, and adding or
 removing a language's file, re-check them the same way.
 
-When AI alt-text is configured for the active target, a `✨ Suggest`
-button appears below the alt editor. Clicking it asks the configured
-provider to describe the image; the suggestion fills the alt input
-and commits to the manifest. Edit and tab away to override the
-suggestion. See "AI alt-text" below for setup.
+When AI alt text is set up for the active target, a `✨ Suggest`
+button appears below the alt editor. See "AI alt text" below.
 
-### AI alt-text (optional)
+### AI alt text (optional)
 
-When the active target has `altText:` configured (see "Configuring
-AI alt-text" below), the asset library and upload list gain AI
-suggestions:
+When an operator has set up an AI provider for the target (see
+[AI alt text](ai-alt-text.md)), the admin suggests alt text:
 
-- **At upload time** (when `auto: true`, the default): every
-  successful image upload triggers a suggestion in the background.
-  The alt input pre-fills with the model's description and the
-  hint `✨ AI suggested — edit or accept` appears. Type into the
-  input to override; the in-flight suggestion aborts.
-- **On demand** (always available when AI is configured): the
-  detail pane's `✨ Suggest` button generates alt for any image
-  asset, regardless of the `auto` setting. Useful for assets
-  uploaded before AI was configured, or when a previous suggestion
-  was rejected.
+- **At upload time** (unless the operator turned it off for the
+  target): every new image uploaded to the default asset gets a
+  suggestion in the background, not a file uploaded as a language
+  version. The suggestion fills the alt input and is saved right away;
+  the hint `✨ AI suggested — edit or accept` appears. Type into the
+  input before it arrives and it's dropped; edit it afterwards to
+  change the saved alt.
+- **On demand**: the detail pane's `✨ Suggest` button describes the
+  image and saves the result as its alt. Useful for assets uploaded
+  before AI was set up.
 
-Multilingual: the detail pane's `✨ Suggest` writes alt directly in
-the active locale and saves it as that language's alt. Switching to
-French in the locale picker and clicking `✨ Suggest` returns French
-alt text and fills the French alt. Upload-time suggestions fill the
-default alt, so they're always in the default language.
+Which images can be described depends on the provider: Anthropic and
+OpenAI describe JPEG, PNG and GIF, Ollama JPEG and PNG. SVG images are
+never described, and `✨ Suggest` then leaves the alt unchanged.
 
-When the model declines (some images trigger provider safety
-filters), the alt stays empty and an inline `✨ AI declined — please
-write alt manually` hint appears. Refusal is rare for typical
-content; uploads always succeed regardless.
+Languages: the detail pane's `✨ Suggest` writes alt in the language
+picked in the locale picker and saves it as that language's alt; with
+the default language picked, it asks for English, whatever the site's
+default language is. Upload-time
+suggestions fill the default alt, in the default language.
 
-#### Configuring AI alt-text
-
-Two layers in `site.config.ts`. The provider transport is a factory
-call (carries credentials); per-task knobs are data literals:
-
-```ts
-import { defineSite, anthropicProvider } from 'gazetta'
-
-export default defineSite({
-  // Cross-task AI configuration — provider transport (factory call) + cross-task model
-  ai: {
-    provider: anthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY! }),
-    model: 'claude-haiku-4-5',        // optional; per-provider sensible default
-  },
-
-  // Per-task config — alt-text behavior + tuning
-  altText: {
-    systemPrompt: 'descriptive, screen-reader-friendly',  // optional voice override
-    maxTokens: 300,                   // optional; provider default otherwise
-  },
-})
-```
-
-API credentials live in `.env.local` (gitignored, never as literals
-in `site.config.ts` — the factory call references `process.env.X`):
-
-```
-ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...
-# OLLAMA_BASE_URL=http://localhost:11434  (optional; default shown)
-```
-
-**Per-target overrides** — behavior fields (`auto`, `maxImageEdge`)
-sit at the root of `altText:`; task-config and provider overrides
-live in the per-target `altText.ai` sub-block:
-
-```ts
-import { openaiProvider } from 'gazetta'
-
-targets: {
-  production: {
-    altText: {
-      auto: false,                   // behavior — require explicit click on prod
-      maxImageEdge: 1024,            // behavior — vision-call image-resize cap
-      ai: {                          // task-config override (Exception A)
-        provider: openaiProvider({ apiKey: process.env.OPENAI_API_KEY! }),
-        model: 'gpt-4o',             // higher-quality model for prod
-        systemPrompt: 'descriptive, brand-aligned, screen-reader-friendly',
-        maxTokens: 400,
-      },
-    },
-  },
-}
-```
-
-Behavior fields (`auto`, `maxImageEdge`) live at the root of
-`altText:` because they don't affect adapter construction. Task
-config (`provider`, `model`, `systemPrompt`, `maxTokens`) goes inside
-`altText.ai` and inherits the gazetta → site → target chain
-per-field.
-
-#### Provider choice
-
-| Provider | What it costs | What's it good for |
-|---|---|---|
-| `anthropic` | ~$0.003/image (Haiku); higher for Sonnet/Opus | Default SaaS choice. Strong multilingual quality. |
-| `openai` | Varies — gpt-4o-mini's vision pricing differs from text. Benchmark against your asset library before optimizing | Wide adoption; easy if your team already has an OpenAI account |
-| `ollama` | Zero (self-hosted) | Privacy-first or air-gapped deployments. Bytes never leave the server running Ollama. Slower on CPU; needs `ollama pull llama3.2-vision:11b` first |
-
-#### Privacy considerations
-
-When using Anthropic or OpenAI, asset bytes are sent to the
-provider's servers for description. Each provider has its own data-
-handling and retention policy — review them before configuring AI
-alt-text on a target with sensitive imagery. Use `ollama` for
-fully self-hosted workflows where no asset data leaves your
-infrastructure.
-
-The model's response (alt text) is stored in the asset's manifest
-in the same target storage as the rest of your content. No AI-
-specific data is recorded outside the asset manifest.
+When the model declines (some images trigger provider safety filters),
+the alt stays as it was. In the detail pane the reason shows as
+`✨ AI declined: <reason>`. Uploads always succeed regardless.
 
 ### Setting a focal point
 
@@ -279,7 +226,8 @@ Always visible when the site has more than one locale. Shows:
   that doesn't have an override
 
 Click `+ Add fr version` → file picker → upload. The new bytes are
-used for French content; English content keeps using the default.
+used for French content; English content keeps using the default. The
+file picker offers JPEG and PNG only.
 
 `Remove override` deletes one locale-bytes variant; that locale falls
 back to the default bytes after removal. Its alt text, if it has one,
@@ -325,67 +273,67 @@ the next publish sends the new file to the target.
 
 ### Replace with another asset
 
-When you want to swap one asset for another *without* breaking any
-references — author picks a replacement asset from the library, the
-admin rewrites every reference (across pages, fragments, every
-locale variant) to point at the new asset, then deletes the old one.
-One history revision covers the whole operation.
+To swap one asset for another everywhere it's used, click **Delete**
+on an asset that's still in use, then **Replace with…** in the
+"Cannot delete asset" dialog, and pick the replacement. The admin
+points every reference (in pages, fragments and every language
+version) at the new asset, then deletes the old one, in one history
+revision. An asset nothing uses has no Replace with…: it's simply
+deleted.
 
-Compatibility: replace requires the same kind + same MIME category.
-Image → image (JPEG → PNG is fine), but image → PDF is rejected.
+The replacement has to be the same kind: an image for an image (a JPEG
+for a PNG is fine), audio for audio.
 
 ### Rename
 
-Like replace but the asset's identity stays the same — bytes, smaller
-versions, an animated image's poster and the manifest move from `hero`
-to `banner`, every reference rewritten, old paths cleaned up. One
-history revision.
-
-**v1 limitation:** rename refuses on assets that have locale-bytes
-overrides. Remove the overrides first, then rename. (Override-aware
-rename is tracked for v1.5.)
+Renaming an asset isn't available in the admin or the CLI yet. Name
+files before uploading them.
 
 ### Delete
 
 | State | Behavior |
 |---|---|
 | 0 references | Confirm + delete |
-| 1+ references | Blocked. Detail pane shows the "in use" panel — click a referenced page to fix it, OR pick a replacement |
+| 1+ references | Blocked. The delete dialog lists each page and fragment that uses the asset (as text, not links); remove the asset from them first, or pick a replacement with **Replace with…** |
 
-When an asset has locale-bytes overrides, deleting the asset cascades
-through all overrides — bytes, variants, locale manifests all removed
-in one history revision.
+When an asset has language versions, deleting the asset removes them
+too: files, smaller versions and language manifests, in one history
+revision.
+
+The delete dialog says "This cannot be undone", but on a target that
+keeps history, **Restore** in the History panel brings a deleted asset
+back (manifest, file and smaller versions) if it was uploaded after the
+target started keeping history. Restore returns the whole target to
+that point, as described under "Per-asset history".
+
+References to an asset are found only in asset fields. A link or image
+written inside a rich-text or Markdown field isn't tracked, so deleting
+an asset doesn't see it.
 
 ## Picking assets in the page editor
 
-When a template field declares an asset reference (`embeddedAsset`,
-`downloadable`, `fontAsset`), the page editor renders an asset-picker
-button. Clicking opens the library modal with the field's `accept`
-filter applied — only compatible assets are shown.
+When a template field takes an asset (`embeddedAsset()`), the page
+editor shows an asset-picker button. Clicking it opens the library
+with the field's `accept` filter applied, so only compatible assets
+are shown; a field without `accept` shows every asset.
 
-Confirm picks the asset. The reference-options step (when the field
-allows alt or focal-point overrides) shows the chain explicitly:
+**Select** picks the asset; the admin doesn't set a page's own alt text
+or focal point. Not available yet:
 
-```
-Alt text
-[ Page-specific alt for this hero ]
-   Falls back to: "Mountain sunset" (asset's alt)
-
-Focal point
-[focal picker, defaults to asset's focal]
-```
-
-Per-reference values live on the page manifest — they don't change
-the asset itself. Useful when the same hero image needs different
-alt text on the homepage vs. the about page, or different framing
-in different layouts.
+- giving one page its own alt text or focal point for an asset (a
+  "this use" step in the picker);
+- `downloadable()` and `fontAsset()` fields: documents and fonts can't
+  be uploaded, so those fields have nothing to pick.
 
 ## Per-asset history
 
-Every asset operation (upload, replace, rename, delete, alt edit,
-focal edit, locale-bytes override) records a history revision on
-the active target. Open the history panel from the top-bar target
-menu to undo individual changes or restore an earlier revision.
+Every asset operation (upload, replace, delete, alt edit, focal edit,
+language version) records a history revision on the active target, if
+it keeps history.
+Open the History panel from the top-bar target menu and **Restore** a
+revision: it returns the whole target to that point, undoing every
+later change on it, page edits included. There's no undo of one change
+on its own.
 
 History is per-target — undo on a non-default target (e.g. staging)
 doesn't affect production.
@@ -405,12 +353,21 @@ serving `(fr, dark)` and a French dark variant doesn't exist, try
 French light; only fall through to default-locale variants when no
 French variant exists at all.
 
-In v1 the asset library exposes locale overrides; theme overrides
-are a v1.5 UX surface (the data model already supports them).
+The asset library manages language versions only. Theme versions
+aren't used by any page yet: no render passes a theme, so an asset's
+theme versions are stored but never shown.
+
+## From the command line
+
+`gazetta assets list` lists a target's assets, `gazetta assets info
+<name>` shows one asset's details, and `gazetta assets reindex`
+rebuilds the index of which pages use which assets. See
+[Command line](cli.md).
 
 ## See also
 
-- [`.claude/rules/design-media.md`](../.claude/rules/design-media.md) — full design model
-- [`.claude/rules/design-editor-ux.md`](../.claude/rules/design-editor-ux.md) — active-target UX, switching, undo
-- [`.claude/rules/design-ai.md`](../.claude/rules/design-ai.md) — AI integration design (alt-text + future tasks)
+- [AI alt text](ai-alt-text.md) — setting up AI alt text (for operators)
 - [template-assets.md](template-assets.md) — for template developers
+- Design notes, describing intent and features not built yet:
+  [`design-media.md`](../.claude/rules/design-media.md),
+  [`design-ai.md`](../.claude/rules/design-ai.md)

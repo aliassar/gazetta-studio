@@ -1,200 +1,234 @@
 # Hooks
 
-Hooks let you run code at well-defined moments in the save / publish / upload lifecycle: auto-slugify a page on save, send a Slack message after a publish, validate an asset against an external service before upload, copy uploaded bytes to a backup bucket. Same shape whether you write the hook yourself in your project or install one as an npm package.
+Hooks let you run your own code when the admin saves, publishes or uploads: fill in a page's description on save, send a Slack message after a publish, check an asset against an external service before upload. The shape is the same whether you write the hook in your project or install one as an npm package.
 
 Hooks are **opt-in**. Sites without `admin.hooks` configured pay zero overhead.
 
 ## How it works
 
-You write (or import) a factory function that returns a `HookContribution`. You call the factory inside `site.config.ts`'s `admin.hooks` array. The admin reads the array at boot, registers every handler, and fires them at the matching lifecycle moments.
+You write (or import) a factory function that returns a `HookContribution`, and call it inside `site.config.ts`'s `admin.hooks` array. When the admin starts, it registers every handler and fires them at the matching moments.
 
 ```ts
+// sites/main/site.config.ts
 import { defineSite, filesystemStorage } from 'gazetta'
-import { autoSlugify } from './admin/hooks/auto-slugify'
+import { defaultDescription } from '../../admin/hooks/default-description.js'
 
 export default defineSite({
   name: 'My Site',
   targets: { local: { storage: filesystemStorage({ path: './targets/local' }), editable: true } },
   admin: {
-    hooks: [autoSlugify()],
+    hooks: [defaultDescription()],
   },
 })
 ```
 
-That's the whole pattern. Site-local code, npm packages — both produce a `HookContribution`; both wire identically.
+That's the whole pattern. Site-local code and npm packages both produce a `HookContribution`, and both are wired the same way.
+
+Relative imports end in `.js` under `"moduleResolution": "NodeNext"`, which the starter's `tsconfig.json` uses; with `"Bundler"` resolution you can leave the extension out.
+
+## Where hooks run
+
+Hooks run only inside the admin, so only in `gazetta dev` and `gazetta admin`. `gazetta publish`, `gazetta deploy`, `gazetta serve`, `gazetta undo`, `gazetta rollback`, `gazetta archive` and the other CLI commands don't run hooks. If you publish from CI, an `afterPublish` hook won't fire there: send post-publish notifications from the CI job instead.
+
+Within the admin, each phase fires for these actions only:
+
+| Phase | Fires on | Doesn't fire on |
+| --- | --- | --- |
+| `beforeSave`, `afterSave` | Saving a page or fragment in the editor (`PUT /api/v1/pages/:name`, `PUT /api/v1/fragments/:name`), bulk saves (`POST /api/v1/saves`) and reverting an agent run | Creating, renaming, archiving, restoring from the archive, purging or deleting a page or fragment; creating a redirect; undoing or restoring from history |
+| `afterLoad` | Opening one page or fragment in the editor | Page and fragment lists, the preview, publishing and rendering |
+| `beforePublish`, `afterPublish` | Publish from the admin, once per destination | CLI publishes; destinations that need publish approval, where a publish request is created instead |
+| `beforeUpload`, `afterUpload` | Uploading an asset in the asset library, and **Replace file** on an asset | Replacing an asset with another one, renaming an asset, and uploading a language version of an asset |
+
+So a `beforeSave` policy, such as refusing pages without a title, is bypassed when someone creates, renames, archives or restores a page.
+
+`afterLoad` changes only what the editor shows. The editor then saves what it shows, so the change is written to the manifest on the next Save.
 
 ## Lifecycle phases
 
-Seven content / publish / upload phases ship in v1, plus ten review-lifecycle phases reserved for the review-workflow feature. Every phase has a `before*` (mutating; can cancel) and `after*` (observational) variant.
+Seven phases ship today, plus ten review phases. Of those, `beforePublishRequest` and `afterPublishRequest` fire when Publish creates a request for a destination that needs approval; the other eight are reserved for the review workflow. `before*` phases can change the payload and cancel the operation by throwing; `after*` phases observe. `afterLoad` is the exception: it has no `before*` partner, it changes what's loaded, and a handler that fails can't stop the item opening.
 
-| Phase             | Fires when                                          | Mutating? |
-| ----------------- | --------------------------------------------------- | --------- |
-| `beforeSave`      | A page / fragment manifest is about to be written   | Yes       |
-| `afterSave`       | After the manifest landed in storage                | No        |
-| `afterLoad`       | After a manifest is read back (read-time enrichment)| Yes       |
-| `beforePublish`   | A publish is about to start                         | Yes       |
-| `afterPublish`    | After a publish completes                           | No        |
-| `beforeUpload`    | An asset is about to be written (after sanitization)| Yes       |
-| `afterUpload`     | After an asset and its manifest land in storage     | No        |
+| Phase | Fires when | Changes the payload? | If the handler throws |
+| --- | --- | --- | --- |
+| `beforeSave` | A page or fragment is about to be written, after save validation | Yes | The save is cancelled: `409 HOOK_CANCELLED` |
+| `afterSave` | After the manifest is written | No | The save still succeeds |
+| `afterLoad` | After a page or fragment is read for the editor | Yes | The item still opens; that handler's change is skipped |
+| `beforePublish` | A publish is about to start | Yes (the item list) | The whole publish is cancelled: `409 HOOK_CANCELLED` |
+| `afterPublish` | After a destination's publish completes | No | The publish still succeeds |
+| `beforeUpload` | An asset is about to be written, before sanitization and image processing | Yes | The upload is cancelled: `409 HOOK_CANCELLED` |
+| `afterUpload` | After an asset and its manifest are written | No | The upload still succeeds |
 
-The upload hooks also fire when an asset's file is replaced (**Replace file**, `POST /api/v1/assets/:name/replace-file`): a `beforeUpload` hook sees the new file and can change or refuse it, and `afterUpload` sees the result. The asset keeps its name, so a rename in `beforeUpload` is ignored there.
+A handler that runs past its timeout counts as a throw. Every firing, failed or not, is recorded as a `hook-fired` audit event (see [Audit metadata](#audit-metadata)), and an `after*` handler that fails also writes an error line to the server log (see [Logging](#logging)). When a hook cancels an operation, the admin shows the hook's name and the message it threw; the response body carries `hook` and `reason`.
 
-`before*` hooks return the (possibly mutated) payload. Throwing from a `before*` hook **cancels** the operation — the audit log records the cancellation, and the user sees the failure. `after*` hooks return `void`; their failures log but never propagate to the caller.
+The admin checks `admin.hooks` when it starts and refuses to start on a malformed entry, naming the contribution and the field: a phase not in this list (a misspelled `beforeSaves`), a missing `hooks` array, a `handler` that isn't a function, an empty `source`, or a factory listed without being called (`autoSlugify` instead of `autoSlugify()`). Registering a review phase that doesn't fire yet logs a warning.
 
-`afterLoad` is the one `after*` hook that returns a value: the (possibly enriched) payload the admin receives when it opens a page or fragment. Its handlers chain like `before*` hooks, but a handler that throws or times out can't stop the page or fragment from opening: Gazetta logs the failure, records it in the audit log (`hook-fired` with outcome `hook-cancelled` or `timeout`), skips that handler's change and passes the payload on to the next handler.
+`beforeSave` runs after save validation, so references a hook adds to the manifest aren't checked at save. `beforeUpload` gets the bytes before SVG sanitization, so what it returns is still sanitized. On **Replace file** the asset keeps its name, so a rename in `beforeUpload` is ignored there.
+
+### Publishing to several destinations
+
+When one publish goes to several destinations, `beforePublish` runs once per destination, in order, and each run receives the previous run's item list. The final list is published to every destination, so a handler that drops an item for one destination drops it for all of them. The pages and fragments the publish adds as dependencies (for example the pages that use a published fragment, on static destinations) are added after the hooks run, so a handler can't remove those. `afterPublish` runs once per destination with that destination's result: `itemsPublished` lists everything the publish wrote there, including those added pages and fragments, and `itemsFailed` lists only the items that didn't reach it, each with its reason. A CDN-purge hook can purge from `itemsPublished`.
 
 ## Writing a site-local hook
 
-A hook is a function that returns a `HookContribution`. The contribution carries a `source` (used for audit / diagnostics) and one or more `hooks` entries:
+A hook is a function that returns a `HookContribution`. The contribution carries a `source`, recorded in the audit log, and one or more `hooks` entries. Type each handler with its phase type (`BeforeSaveHook`, `AfterPublishHook`, …) so its parameters are typed:
 
 ```ts
-// admin/hooks/auto-slugify.ts
-import type { HookContribution } from 'gazetta'
+// admin/hooks/default-description.ts
+import type { BeforeSaveHook, HookContribution } from 'gazetta'
 
-export function autoSlugify(): HookContribution {
+interface PageMetadata {
+  title?: string
+  description?: string
+}
+
+const beforeSave: BeforeSaveHook = async (scope, payload) => {
+  if (scope.kind !== 'page') return payload
+  const page = payload as { metadata?: PageMetadata }
+  const title = page.metadata?.title
+  if (!title || page.metadata?.description) return payload
+  return { ...page, metadata: { ...page.metadata, description: title } }
+}
+
+export function defaultDescription(): HookContribution {
   return {
-    source: 'site-local:auto-slugify',
-    hooks: [
-      {
-        phase: 'beforeSave',
-        handler: async (scope, payload, _ctx) => {
-          if (scope.kind !== 'page') return payload
-          const p = payload as { metadata?: { slug?: string; title?: string } }
-          if (p.metadata?.slug) return payload
-          const title = p.metadata?.title ?? ''
-          return {
-            ...p,
-            metadata: { ...(p.metadata ?? {}), slug: slugify(title) },
-          }
-        },
-        options: { name: 'auto-slugify' },
-      },
-    ],
+    source: 'site-local:default-description',
+    hooks: [{ phase: 'beforeSave', handler: beforeSave, options: { name: 'default-description', priority: 1000 } }],
   }
 }
+```
 
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '')
+The hook gives a page without a description its title as description, which the page renders as `<meta name="description">` and the admin shows in the page's SEO fields.
+
+The file path is your choice: nothing is imported automatically. `admin/hooks/` is a convention, not a requirement.
+
+## Sending a message after a publish
+
+```ts
+// admin/hooks/slack-notify.ts
+import type { AfterPublishHook, HookContribution } from 'gazetta'
+
+export function slackNotify(opts: { webhookUrl: string; name?: string }): HookContribution {
+  const afterPublish: AfterPublishHook = async (target, result) => {
+    const failed = result.itemsFailed.length
+    const text = `Published ${result.itemsPublished.length} items to ${target}${failed ? `, ${failed} failed` : ''}.`
+    const res = await fetch(opts.webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      // Give up before the hook's 5-second timeout.
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!res.ok) throw new Error(`Slack answered ${res.status}`)
+  }
+  return {
+    source: 'site-local:slack-notify',
+    hooks: [{ phase: 'afterPublish', handler: afterPublish, options: { name: opts.name ?? 'slack-notify' } }],
+  }
 }
 ```
 
-Wire it in:
-
-```ts
-import { defineSite } from 'gazetta'
-import { autoSlugify } from './admin/hooks/auto-slugify'
-
-export default defineSite({
-  // ...
-  admin: { hooks: [autoSlugify()] },
-})
-```
-
-The file path is your choice — the system imports nothing automatically. `admin/hooks/` is a convention, not a requirement.
+It fires for publishes from the admin only; see [Where hooks run](#where-hooks-run). A failed message is recorded in the audit log and the server log; the publish still succeeds.
 
 ## Installing an npm-distributed hook
 
-Same shape. The package exports a factory; you import it and invoke it:
+An npm package works the same way: it exports a factory, and you import it and call it in `admin.hooks`, as with a site-local file. A package may contribute several handlers in one contribution, for example `afterSave` and `afterPublish` sharing state in the factory's closure.
+
+The payload types handlers receive (`SaveResult`, `PublishItem`, `PublishHookResult`, `UploadHookAsset`, `UploadHookPayload`, `UploadHookResult`) and the context types (`HookContext`, `Principal`, `HookLogger`, `ReadOnlySiteConfig`, `ReadOnlyStorageProvider`) are exported from `gazetta`.
+
+## Handler context
+
+Every handler receives a `HookContext`, as `gazetta` exports it:
 
 ```ts
+// hook-context.ts
+import type { HookLogger, Principal, ReadOnlySiteConfig, ReadOnlyStorageProvider } from 'gazetta'
+
+export interface HookContext {
+  /** Who triggered the operation. */
+  readonly principal: Principal
+  /** The target being written. Unset in publish hooks, which get the destination as their first argument. */
+  readonly target?: string
+  /** Shared by the hooks fired for one item (a bulk save gives each item its own). Not recorded in audit events. */
+  readonly requestId: string
+  /** The time the operation started, shared like `requestId`. */
+  readonly now: Date
+  /** Structured logger for this hook; see Logging. */
+  readonly log: HookLogger
+  /** Only `name` is filled today, and not in publish hooks. */
+  readonly site: ReadOnlySiteConfig
+  /** Reads only. */
+  readonly storage: ReadOnlyStorageProvider
+}
+```
+
+`ctx.storage` can **read** from storage but not **write** to it. Writes happen through the operation that fired the hook: return a changed payload from a `before*` hook and the operation writes it.
+
+## Logging
+
+`ctx.log` has `debug`, `info`, `warn` and `error`, each taking an object of fields, a message, or both:
+
+```ts
+// admin/hooks/log-name.ts
+import type { BeforeSaveHook } from 'gazetta'
+
+export const logName: BeforeSaveHook = async (scope, payload, ctx) => {
+  ctx.log.info({ name: scope.name }, 'saving')
+  return payload
+}
+```
+
+Each call writes one JSON line: `info` to stdout, `warn` and `error` to stderr (`debug` lines are dropped). Every line carries `timestamp`, `level`, `message`, your fields, the request's `requestId`, and the hook's `hookName`, `phase` and `source`, with `module` set to `hook.<source>`, so two hooks' lines can be told apart. Your fields can't replace `message`, `requestId`, `hookName`, `phase`, `source` or `module`; an `Error` field is written as its name and message, and a value JSON can't write is replaced with a note, so a log call never fails your hook. Don't log tokens, content or email addresses.
+
+When an `after*` hook throws or times out, Gazetta writes one error line with `module: "hooks"`, the hook's `hookName`, `phase` and `source`, `timeout`, and the error's name and message.
+
+## Composition
+
+Multiple handlers for the same phase run in **priority** order: lower runs first, and the same priority keeps registration order. Every contribution defaults to priority 100, site-local or not. By convention, set a site-local hook's priority to 1000 or more (`options.priority`) so it runs after package hooks:
+
+| Band | Convention |
+| --- | --- |
+| 0–99 | Built-in Gazetta hooks |
+| 100–999 | Package hooks (default) |
+| 1000+ | Site-local hooks |
+
+`before*` hooks and `afterLoad` **chain**: the output of handler N is the input of handler N+1, and the final output goes to the operation. `after*` hooks run in parallel, so priority only sets the order they start in; each receives the operation's result, and one failing doesn't stop the others.
+
+## Per-handler timeout
+
+Each handler has a default 5-second timeout. Override it per entry with `options.timeout`, in milliseconds. A timeout counts as a throw: it cancels a `before*` operation, and an `after*` operation still succeeds; for `afterLoad`, the timed-out handler's change is skipped.
+
+## Audit metadata
+
+Every hook firing records an audit event with `action: 'hook-fired'`, including `afterLoad` each time a page is opened in the editor. Its `outcome` is `success`, `hook-cancelled` (the handler threw) or `timeout`. An `after*` handler that throws is also recorded as `hook-cancelled`, though nothing was cancelled. The event's `scope` is `site`, and its metadata holds `hookName`, `phase`, `source`, `priority` and `durationMs`. See [audit.md](audit.md) for the audit log.
+
+## Trust posture
+
+Hooks are code running in the admin process with full Node access: site-local hooks are your code, and npm packages run with the same access. Vet packages before installing them. `ctx.principal` tells a hook who triggered the operation so it can decide what to do; nothing limits the hook's own code to that person's capabilities. The only restriction is that `ctx.storage` can't write.
+
+## Two registrations of the same factory
+
+Call a factory twice with different options to register it twice. Both register and both fire on every matching event, and the audit log records both with the same `source`. To tell them apart, the factory has to accept a name and pass it as `options.name`; without one, the handler's name defaults to the contribution's `source`:
+
+```ts
+// sites/multi/site.config.ts
 import { defineSite } from 'gazetta'
-import cdnPurge from '@example/cdn-purge'
+import { slackNotify } from '../../admin/hooks/slack-notify.js'
 
 export default defineSite({
-  // ...
+  name: 'My Site',
   admin: {
     hooks: [
-      cdnPurge({
-        zone: process.env.CF_ZONE!,
-        apiToken: process.env.CF_TOKEN!,
-      }),
+      slackNotify({ webhookUrl: process.env.SLACK_WEBHOOK_EDITORS!, name: 'slack-editors' }),
+      slackNotify({ webhookUrl: process.env.SLACK_WEBHOOK_OPS!, name: 'slack-ops' }),
     ],
   },
 })
 ```
 
-Plugin packages may contribute multiple handlers in one contribution — a CDN-purge plugin, for example, typically wires both `afterSave` (purge one item) and `afterPublish` (bulk-purge published items) in the same contribution so they share closure state.
-
-## Handler context
-
-Every handler receives a `HookContext`:
-
-```ts
-interface HookContext {
-  principal: Principal              // who triggered the operation
-  target: TargetName                // active target name
-  requestId: string                 // correlates with audit log + logs
-  now: Date                         // request timestamp (deterministic across hooks in this request)
-  log: HookLogger                   // scoped logger
-  site: SiteConfig                  // read-only site config
-  storage: ReadOnlyStorageProvider  // read-only storage handle
-}
-```
-
-Hooks can **read** from storage but cannot **write** to it. Writes happen via the operation that fired the hook — mutate the returned payload from a `before*` hook and the operation persists it.
-
-## Composition
-
-Multiple handlers for the same phase compose by **priority**:
-
-| Band       | Reserved for                  |
-| ---------- | ----------------------------- |
-| 0–99       | Built-in Gazetta hooks        |
-| 100–999    | Plugin-supplied hooks (default) |
-| 1000+      | Site-local hooks (convention) |
-
-Lower priority runs first. Same priority falls back to registration order (stable). Set explicit priority via `options.priority` on a `HookEntry`:
-
-```ts
-{
-  phase: 'beforeSave',
-  handler: ...,
-  options: { name: 'auto-slugify', priority: 1000 },  // run last (after plugins)
-}
-```
-
-`before*` hooks **chain**: the output of hook N is the input of hook N+1. The final output proceeds to the operation. `after*` hooks run independently — each receives the operation's result; one failing doesn't stop the others.
-
-## Per-handler timeout
-
-Each handler has a default 5-second timeout. Override per-entry:
-
-```ts
-options: { name: 'slow-enrichment', timeout: 30000 }   // 30 seconds
-```
-
-A `before*` timeout cancels the operation (same as a thrown error). An `after*` timeout logs and the operation result still returns to the caller; for `afterLoad`, that's the payload without the timed-out handler's change.
-
-## Audit metadata
-
-Every hook firing records an audit event with `action: 'hook-fired'` and `outcome: 'success' | 'hook-cancelled' | 'failed-render' | 'timeout'`. Metadata includes `hookName`, `hookPhase`, `hookPriority`, `durationMs`, and `source` — see [audit.md](audit.md) for the audit log shape.
-
-## Trust posture
-
-Site-local hooks **are** your code; npm packages run with full Node access. Vet packages before installing. Hooks run with the triggering principal's capabilities by default — they don't gain elevated access.
-
-## Two registrations of the same package
-
-Want two CDN-purge instances pointing at different zones? Invoke the factory twice with different config:
-
-```ts
-admin: {
-  hooks: [
-    cdnPurge({ zone: 'cdn-us.example.com', apiToken: process.env.CF_TOKEN_US! }),
-    cdnPurge({ zone: 'cdn-eu.example.com', apiToken: process.env.CF_TOKEN_EU! }),
-  ],
-}
-```
-
-Both register; both fire on every matching event. Audit records both events with the same `source`. Use distinct `options.name` (`'cdn-purge-us'`, `'cdn-purge-eu'`) to tell them apart in audit + diagnostics.
-
 ## What's deferred
 
-- **`disable: [...]` block** — v1 disable = remove the contribution from the array. Future ergonomic.
-- **Hot-reload of hook files** — v1 changes require admin restart.
+- **Hooks in CLI commands** — `gazetta publish` and the other commands don't run hooks yet.
+- **`disable: [...]` block** — to disable a hook today, remove the contribution from the array.
+- **Hot-reload of hook files** — changes require an admin restart.
 - **Render-lifecycle hooks** (`beforeRender`, `afterRender`) — reserved per the rendering design pass.
 - **Validation hooks** — permanently rejected (validators are pure functions; not hooks-in-disguise).
-- **Fire-and-forget mode** — v1 hooks are sync-blocking with a per-handler timeout cap.
+- **Fire-and-forget mode** — hooks block the operation, up to their timeout.

@@ -11,7 +11,7 @@ export default defineSite({
 
   // AI integration (optional). Uncomment to enable AI-powered alt-text
   // generation. Provider credentials live in `.env.local` (gitignored)
-  // — never in this file. See docs/content-assets.md for setup.
+  // — never in this file. See docs/ai-alt-text.md for setup.
   //
   // ai: {
   //   provider: anthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY! }),

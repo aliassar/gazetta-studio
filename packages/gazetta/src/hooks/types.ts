@@ -395,9 +395,8 @@ export interface HookRegistration<P extends HookPhase = HookPhase> {
    */
   readonly sequence: number
   /**
-   * Source identity for diagnostics. `'site-local'` for hooks
-   * discovered from `admin/hooks/*.ts`; plugin name (e.g.,
-   * `'@gazetta/slack-notify'`) for plugin-registered hooks.
+   * Source identity for diagnostics: the contribution's `source`
+   * (e.g. `'site-local:auto-slugify'`, `'@gazetta/slack-notify'`).
    * `'built-in'` reserved for Gazetta's own internal hooks.
    */
   readonly source: string

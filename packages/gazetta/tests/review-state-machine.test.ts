@@ -18,7 +18,7 @@
  *     `approved` snapshot can be invalidated; other states are
  *     defensive no-ops.
  */
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { Principal } from '../src/auth/types.js'
 import {

@@ -31,7 +31,15 @@ export type {
   AfterReviewTransitionHook,
 } from './types.js'
 export type { ReadOnlyStorageProvider } from './storage.js'
-export { HookError, HookCancellation, HookTimeout, RegistrationAfterInitError } from './errors.js'
+export {
+  HookError,
+  HookCancellation,
+  HookTimeout,
+  RegistrationAfterInitError,
+  HookContributionError,
+} from './errors.js'
+export { HOOK_PHASES, validateHookContributions } from './validate-contributions.js'
+export type { HookWarnSink } from './validate-contributions.js'
 export { HookRegistry } from './registry.js'
 export {
   dispatchBeforeSave,
@@ -47,4 +55,6 @@ export {
 export type { BeforeReviewPhase, AfterReviewPhase } from './dispatch.js'
 export type { HookContribution, HookEntry } from './contribution.js'
 export { buildHookContext } from './context.js'
+export { createHookLogger } from './logger.js'
+export type { CreateHookLoggerOptions, HookLogEntry } from './logger.js'
 export type { HookFiringEmitter, HookFiringEvent } from './audit-emitter.js'

@@ -119,9 +119,23 @@ export async function readProblem(res: Response): Promise<Record<string, unknown
   return body && typeof body === 'object' ? (body as Record<string, unknown>) : { detail: res.statusText }
 }
 
+/**
+ * The message an author sees for a problem body. A `HOOK_CANCELLED` body
+ * carries the hook's name and reason as extension members, not `detail`.
+ */
+export function problemMessage(res: Response, body: Record<string, unknown>, fallback: string): string {
+  if (body.code === 'HOOK_CANCELLED' && typeof body.reason === 'string') {
+    return typeof body.hook === 'string' ? `The "${body.hook}" hook stopped this: ${body.reason}` : body.reason
+  }
+  return typeof body.detail === 'string' && body.detail ? body.detail : `${fallback}: ${res.status}`
+}
+
 export function apiError(res: Response, body: Record<string, unknown>, fallback: string): ApiError {
-  const detail = typeof body.detail === 'string' && body.detail ? body.detail : `${fallback}: ${res.status}`
-  return new ApiError(detail, res.status, typeof body.code === 'string' ? body.code : undefined)
+  return new ApiError(
+    problemMessage(res, body, fallback),
+    res.status,
+    typeof body.code === 'string' ? body.code : undefined,
+  )
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {

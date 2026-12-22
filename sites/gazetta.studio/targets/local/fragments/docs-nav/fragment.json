@@ -97,6 +97,10 @@
             "href": "/docs/auth"
           },
           {
+            "label": "AI alt text",
+            "href": "/docs/ai-alt-text"
+          },
+          {
             "label": "Audit",
             "href": "/docs/audit"
           },

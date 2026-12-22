@@ -52,6 +52,7 @@
 import { HookCancellation, HookTimeout } from './errors.js'
 import type { HookRegistry } from './registry.js'
 import { eventFromRegistration } from './audit-emitter.js'
+import { withLogBindings } from './logger.js'
 import type {
   AfterLoadHook,
   AfterPublishHook,
@@ -89,8 +90,8 @@ export async function dispatchBeforeSave<T>(
   const handlers = registry.getByPhase('beforeSave')
   let current = payload
   for (const reg of handlers) {
-    current = await runWithTimeout('beforeSave', reg as HookRegistration<'beforeSave'>, ctx, async () =>
-      (reg.handler as BeforeSaveHook<T>)(scope, current, ctx),
+    current = await runWithTimeout('beforeSave', reg as HookRegistration<'beforeSave'>, ctx, async hctx =>
+      (reg.handler as BeforeSaveHook<T>)(scope, current, hctx),
     )
   }
   return current
@@ -107,7 +108,7 @@ export async function dispatchAfterSave<T>(
   ctx: HookContext,
 ): Promise<void> {
   const handlers = registry.getByPhase('afterSave')
-  await runAfterChain(handlers, ctx, async reg => (reg.handler as AfterSaveHook<T>)(scope, result, ctx))
+  await runAfterChain(handlers, ctx, async (reg, hctx) => (reg.handler as AfterSaveHook<T>)(scope, result, hctx))
 }
 
 /**
@@ -127,8 +128,8 @@ export async function dispatchAfterLoad<T>(
   let current = payload
   for (const reg of handlers) {
     try {
-      current = await runWithTimeout('afterLoad', reg as HookRegistration<'afterLoad'>, ctx, async () =>
-        (reg.handler as AfterLoadHook<T>)(scope, current, ctx),
+      current = await runWithTimeout('afterLoad', reg as HookRegistration<'afterLoad'>, ctx, async hctx =>
+        (reg.handler as AfterLoadHook<T>)(scope, current, hctx),
       )
     } catch (err) {
       ctx.log.error(
@@ -158,8 +159,8 @@ export async function dispatchBeforePublish(
   const handlers = registry.getByPhase('beforePublish')
   let current = items
   for (const reg of handlers) {
-    current = await runWithTimeout('beforePublish', reg as HookRegistration<'beforePublish'>, ctx, async () =>
-      (reg.handler as BeforePublishHook)(target, current, ctx),
+    current = await runWithTimeout('beforePublish', reg as HookRegistration<'beforePublish'>, ctx, async hctx =>
+      (reg.handler as BeforePublishHook)(target, current, hctx),
     )
   }
   return current
@@ -173,7 +174,7 @@ export async function dispatchAfterPublish(
   ctx: HookContext,
 ): Promise<void> {
   const handlers = registry.getByPhase('afterPublish')
-  await runAfterChain(handlers, ctx, async reg => (reg.handler as AfterPublishHook)(target, result, ctx))
+  await runAfterChain(handlers, ctx, async (reg, hctx) => (reg.handler as AfterPublishHook)(target, result, hctx))
 }
 
 /** Chain `beforeUpload` handlers. Returns the final asset + bytes. */
@@ -186,8 +187,8 @@ export async function dispatchBeforeUpload(
   const handlers = registry.getByPhase('beforeUpload')
   let current: UploadHookPayload = { asset, bytes }
   for (const reg of handlers) {
-    current = await runWithTimeout('beforeUpload', reg as HookRegistration<'beforeUpload'>, ctx, async () =>
-      (reg.handler as BeforeUploadHook)(current.asset, current.bytes, ctx),
+    current = await runWithTimeout('beforeUpload', reg as HookRegistration<'beforeUpload'>, ctx, async hctx =>
+      (reg.handler as BeforeUploadHook)(current.asset, current.bytes, hctx),
     )
   }
   return current
@@ -201,7 +202,7 @@ export async function dispatchAfterUpload(
   ctx: HookContext,
 ): Promise<void> {
   const handlers = registry.getByPhase('afterUpload')
-  await runAfterChain(handlers, ctx, async reg => (reg.handler as AfterUploadHook)(asset, result, ctx))
+  await runAfterChain(handlers, ctx, async (reg, hctx) => (reg.handler as AfterUploadHook)(asset, result, hctx))
 }
 
 /** The review-lifecycle `before*` phases (design-review-workflow.md "Hook firings"). */
@@ -221,8 +222,8 @@ export async function dispatchBeforeReviewTransition(
 ): Promise<ReviewTransition> {
   let current = transition
   for (const reg of registry.getByPhase(phase)) {
-    current = await runWithTimeout(phase, reg as HookRegistration<BeforeReviewPhase>, ctx, async () =>
-      (reg.handler as BeforeReviewTransitionHook)(current, ctx),
+    current = await runWithTimeout(phase, reg as HookRegistration<BeforeReviewPhase>, ctx, async hctx =>
+      (reg.handler as BeforeReviewTransitionHook)(current, hctx),
     )
   }
   return current
@@ -235,8 +236,8 @@ export async function dispatchAfterReviewTransition(
   transition: ReviewTransition,
   ctx: HookContext,
 ): Promise<void> {
-  await runAfterChain(registry.getByPhase(phase), ctx, async reg =>
-    (reg.handler as AfterReviewTransitionHook)(transition, ctx),
+  await runAfterChain(registry.getByPhase(phase), ctx, async (reg, hctx) =>
+    (reg.handler as AfterReviewTransitionHook)(transition, hctx),
   )
 }
 
@@ -251,12 +252,12 @@ async function runWithTimeout<P extends HookPhase, R>(
   phase: P,
   reg: HookRegistration<P>,
   ctx: HookContext,
-  handler: () => Promise<R>,
+  handler: (handlerCtx: HookContext) => Promise<R>,
 ): Promise<R> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const start = Date.now()
   try {
-    const handlerPromise = handler()
+    const handlerPromise = handler(handlerContext(ctx, reg))
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         reject(new HookTimeout({ hookName: reg.name, phase, timeoutMs: reg.timeout }))
@@ -325,10 +326,12 @@ async function safeEmit<P extends HookPhase>(
 async function runAfterChain<P extends HookPhase>(
   handlers: ReadonlyArray<HookRegistration<P>>,
   ctx: HookContext,
-  invoke: (reg: HookRegistration<P>) => Promise<void>,
+  invoke: (reg: HookRegistration<P>, handlerCtx: HookContext) => Promise<void>,
 ): Promise<void> {
   if (handlers.length === 0) return
-  const results = await Promise.allSettled(handlers.map(reg => runWithTimeoutAfter(reg, ctx, () => invoke(reg))))
+  const results = await Promise.allSettled(
+    handlers.map(reg => runWithTimeoutAfter(reg, ctx, () => invoke(reg, handlerContext(ctx, reg)))),
+  )
   for (const [i, r] of results.entries()) {
     if (r.status === 'rejected') {
       const reg = handlers[i]
@@ -386,5 +389,22 @@ async function runWithTimeoutAfter<P extends HookPhase>(
     throw err
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+/**
+ * The context one handler receives: the request's context with a
+ * logger that adds the handler's name, phase and source to each line
+ * (design-hooks.md: "Logger scoped to this hook firing").
+ */
+function handlerContext<P extends HookPhase>(ctx: HookContext, reg: HookRegistration<P>): HookContext {
+  return {
+    ...ctx,
+    log: withLogBindings(ctx.log, {
+      module: `hook.${reg.source}`,
+      hookName: reg.name,
+      phase: reg.phase,
+      source: reg.source,
+    }),
   }
 }
