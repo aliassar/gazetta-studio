@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  AssetAnimationMismatchError,
   AssetInUseError,
   AssetManifestCorruptError,
   AssetManifestNotFoundError,
@@ -111,6 +112,19 @@ describe('AssetError.toResponseBody()', () => {
   it('AssetMimeMismatchError message differs when no MIME could be detected', () => {
     const err = new AssetMimeMismatchError(null, ['image/jpeg'])
     expect(err.message).toContain('Could not detect MIME type')
+  })
+
+  it('AssetAnimationMismatchError names what the default is and what was uploaded', () => {
+    const err = new AssetAnimationMismatchError('hero', false, true)
+    expect(err.message).toBe(
+      '"hero" is a still image, but the uploaded file is an animated image. Upload a still image, or use a separate asset.',
+    )
+    expect(err.toResponseBody()).toMatchObject({
+      code: 'ASSET_ANIMATION_MISMATCH',
+      defaultAnimated: false,
+      uploadAnimated: true,
+    })
+    expect(err).toBeInstanceOf(AssetValidationError)
   })
 
   it('AssetStorageError body is { code, message } with 500 status', () => {

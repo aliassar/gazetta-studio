@@ -42,6 +42,7 @@
               "ARCHIVED_CONFLICT",
               "ARCHIVED_NAME_CONFLICT",
               "ARCHIVE_HAS_LIVE_REFS",
+              "ASSET_ANIMATION_MISMATCH",
               "ASSET_IN_USE",
               "ASSET_KIND_MISMATCH",
               "ASSET_MANIFEST_CORRUPT",
@@ -8061,7 +8062,7 @@
             }
           },
           "400": {
-            "description": "The request is invalid: BAD_REQUEST, ASSET_NAME_INVALID, ASSET_PATH_TRAVERSAL, ASSET_SIZE_EXCEEDED, ASSET_MIME_MISMATCH, ASSET_PREPROCESS_FAILED, ASSET_VARIANT_GENERATION_FAILED",
+            "description": "The request is invalid: BAD_REQUEST, ASSET_NAME_INVALID, ASSET_PATH_TRAVERSAL, ASSET_SIZE_EXCEEDED, ASSET_MIME_MISMATCH, ASSET_ANIMATION_MISMATCH, ASSET_PREPROCESS_FAILED, ASSET_VARIANT_GENERATION_FAILED",
             "content": {
               "application/problem+json": {
                 "schema": {

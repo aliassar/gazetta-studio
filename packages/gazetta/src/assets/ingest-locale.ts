@@ -28,8 +28,8 @@
  *
  * Compatibility rules per design-media.md:
  *   - Same kind as default (image override of image, etc.)
- *   - `animated` flag must match the default (design-media.md; not
- *     enforced yet)
+ *   - `animated` flag must match the default (a still image can't get
+ *     an animated version, or the other way round)
  *   - MIME may differ within the kind category (jpeg default + webp
  *     override is allowed; image → video is not)
  *   - Dimensions may differ (warning at upload time is a UX concern)
@@ -50,6 +50,7 @@ import { selectorSuffix } from '../schema/dimensions.js'
 import type { StorageProvider } from '../types.js'
 import { rollback } from './rollback.js'
 import {
+  AssetAnimationMismatchError,
   AssetKindMismatchError,
   AssetMimeMismatchError,
   AssetStorageError,
@@ -113,6 +114,8 @@ export interface IngestLocaleBytesResult {
  *   - `AssetValidationError` (subclass) — name/size/MIME failed policy
  *   - `AssetKindMismatchError` — MIME category differs from default
  *     (image override of pdf is rejected, jpeg override of png is fine)
+ *   - `AssetAnimationMismatchError` — animated override of a still
+ *     default, or a still override of an animated one
  *   - `AssetVariantGenerationError` — sharp couldn't process the bytes
  *   - `AssetStorageError` — underlying storage failed
  */
@@ -181,15 +184,24 @@ export async function ingestLocaleBytes(input: IngestLocaleBytesInput): Promise<
       // failing; variant generation will surface its own error if
       // sharp can't process the image.
     }
+  }
 
-    if (analysis.manifestPatch?.animated !== true) {
-      try {
-        const generated = await generateVariants(buffer)
-        generatedVariants.push(...generated)
-      } catch (err) {
-        throw new AssetVariantGenerationError(input.assetName, err)
-      }
+  const uploadAnimated = analysis.manifestPatch?.animated === true
+  if (overrideMime.startsWith('image/') && overrideMime !== 'image/svg+xml' && !uploadAnimated) {
+    try {
+      const generated = await generateVariants(buffer)
+      generatedVariants.push(...generated)
+    } catch (err) {
+      throw new AssetVariantGenerationError(input.assetName, err)
     }
+  }
+
+  // Only multi-frame images carry the flag, so an SVG counts as a still.
+  // Checked after the variants: a broken animation isn't recognized as one,
+  // and should fail as broken rather than as a still.
+  const defaultAnimated = defaultManifest.animated === true
+  if (defaultAnimated !== uploadAnimated) {
+    throw new AssetAnimationMismatchError(input.assetName, defaultAnimated, uploadAnimated)
   }
 
   // Step 8 — compose paths + manifest in memory.

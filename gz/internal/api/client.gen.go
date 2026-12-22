@@ -137,6 +137,7 @@ const (
 	ARCHIVEDCONFLICT             ProblemCode = "ARCHIVED_CONFLICT"
 	ARCHIVEDNAMECONFLICT         ProblemCode = "ARCHIVED_NAME_CONFLICT"
 	ARCHIVEHASLIVEREFS           ProblemCode = "ARCHIVE_HAS_LIVE_REFS"
+	ASSETANIMATIONMISMATCH       ProblemCode = "ASSET_ANIMATION_MISMATCH"
 	ASSETINUSE                   ProblemCode = "ASSET_IN_USE"
 	ASSETKINDMISMATCH            ProblemCode = "ASSET_KIND_MISMATCH"
 	ASSETMANIFESTCORRUPT         ProblemCode = "ASSET_MANIFEST_CORRUPT"
@@ -216,6 +217,8 @@ func (e ProblemCode) Valid() bool {
 	case ARCHIVEDNAMECONFLICT:
 		return true
 	case ARCHIVEHASLIVEREFS:
+		return true
+	case ASSETANIMATIONMISMATCH:
 		return true
 	case ASSETINUSE:
 		return true

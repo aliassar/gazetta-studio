@@ -848,6 +848,26 @@ describe('POST /api/assets/:name/locale-bytes', () => {
     })
     expect(res.status).toBe(404)
   })
+
+  it('400s with ASSET_ANIMATION_MISMATCH for an animated version of a still image', async () => {
+    const { app } = buildApp()
+    await uploadAsset(app, 'hero')
+    const bytes = await sharp([await gifFrame(255), await gifFrame(0)], { join: { animated: true } })
+      .gif()
+      .toBuffer()
+
+    const res = await app.request('/api/v1/assets/hero/locale-bytes?locale=fr', {
+      method: 'POST',
+      body: multipartForm({ file: { name: 'hero.gif', bytes: new Uint8Array(bytes), type: 'image/gif' } }),
+    })
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({
+      code: 'ASSET_ANIMATION_MISMATCH',
+      defaultAnimated: false,
+      uploadAnimated: true,
+    })
+  })
 })
 
 describe('DELETE /api/assets/:name/locale-bytes', () => {
