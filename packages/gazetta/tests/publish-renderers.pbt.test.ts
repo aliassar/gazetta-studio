@@ -12,7 +12,7 @@
  * trees per testing-plan.md punch list.
  */
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { renderArchiveMarker } from '../src/publish-renderers.js'
 
 const validAlias = fc.stringMatching(/^[A-Za-z0-9_-]{1,40}(?:\/[A-Za-z0-9_-]{1,40}){0,2}$/)
