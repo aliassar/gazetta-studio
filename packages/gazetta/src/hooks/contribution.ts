@@ -32,8 +32,8 @@
  *     from a named package.
  *   - Plugin authors writing distributables always know their
  *     package name; declaring it is one line.
- *   - Site-local hooks (admin/hooks/*.ts) get 'site-local' from
- *     the file walker, not from this type.
+ *   - Site-local factories set it too, conventionally
+ *     `'site-local:<name>'`.
  *
  * # Why duplicate sources allowed
  *
