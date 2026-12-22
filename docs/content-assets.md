@@ -53,7 +53,7 @@ characters turned into `-` (`Hero Image.jpg` becomes `hero-image`). You
 can't choose it in the upload zone, and the admin has no rename yet, so
 rename files before uploading them.
 
-Each upload records one **history revision** on the target. History's
+On a target that keeps history, each upload records one **history revision**. History's
 **Restore** returns the whole target to that revision, undoing every
 later change on it, page edits included; there's no undo for one upload
 on its own.
@@ -76,7 +76,7 @@ Three behaviors:
 
 Alt is non-blocking at upload — fill it now, or later in the detail
 pane. Giving one page its own alt for an asset isn't available in the
-admin yet; every page uses the asset's alt.
+admin yet.
 
 The upload row always fills the **default language's** alt, even while
 another language is active: the field is then labelled with the default
@@ -90,8 +90,8 @@ aborts when you start typing.
 
 Uploading a file under the name of an existing asset replaces that
 asset's file, without asking, when the default language is active. The
-asset keeps its alt text and focal point, unless you type a new alt
-text in the upload row.
+asset keeps its alt text and focal point, unless you type one in the
+upload row or AI alt text suggests one.
 
 ### Same name in another language
 
@@ -313,8 +313,8 @@ editor shows an asset-picker button. Clicking it opens the library
 with the field's `accept` filter applied, so only compatible assets
 are shown; a field without `accept` shows every asset.
 
-Confirm picks the asset; the page uses the asset's own alt text and
-focal point. Not available yet:
+**Select** picks the asset; the admin doesn't set a page's own alt text
+or focal point. Not available yet:
 
 - giving one page its own alt text or focal point for an asset (a
   "this use" step in the picker);
@@ -324,7 +324,8 @@ focal point. Not available yet:
 ## Per-asset history
 
 Every asset operation (upload, replace, delete, alt edit, focal edit,
-language version) records a history revision on the active target.
+language version) records a history revision on the active target, if
+it keeps history.
 Open the History panel from the top-bar target menu and **Restore** a
 revision: it returns the whole target to that point, undoing every
 later change on it, page edits included. There's no undo of one change

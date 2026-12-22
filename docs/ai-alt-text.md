@@ -48,9 +48,9 @@ Put API keys in `.env.local` next to `site.config.ts` (or at the
 project root) and keep the file out of git. The config reads them with
 `process.env.ANTHROPIC_API_KEY` or `process.env.OPENAI_API_KEY`, as
 above. The CLI loads `.env.local` and `.env` from the site folder and
-the project root; for a variable set in more than one, `.env.local`
-wins over `.env`, the site folder over the project root, and a variable
-already set in the shell over both.
+the project root. For a variable set in more than one, a variable
+already set in the shell wins, then the site folder's files over the
+project root's, and within a folder `.env.local` over `.env`.
 
 ### Ollama
 

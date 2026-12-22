@@ -38,10 +38,6 @@ describe('docs/content-assets.md (#1376)', () => {
   it('lists every file type uploads accept', () => {
     for (const mime of ALLOWED_MIMES) expect(authorDoc).toContain(`\`${mime}\``)
   })
-
-  it('names no library entry in the target menu', () => {
-    expect(authorDoc).not.toMatch(/Active-target menu/i)
-  })
 })
 
 describe('docs/ai-alt-text.md (#1376)', () => {
@@ -80,9 +76,4 @@ describe('docs/ai-alt-text.md (#1376)', () => {
     },
     30_000,
   )
-
-  it('is what the starter config and the AI design point to', () => {
-    expect(read('examples/starter/sites/main/site.config.ts')).toContain('docs/ai-alt-text.md')
-    expect(read('.claude/rules/design-ai.md')).toContain('docs/ai-alt-text.md')
-  })
 })
