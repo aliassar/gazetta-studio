@@ -68,7 +68,7 @@ export const unusedFragment: Validator = {
  * referenced via `@name` in their components tree (recursively). The result
  * is the "live" set; anything in `site.fragments` not in this set is orphaned.
  */
-function collectReferencedFragments(site: Site): Set<string> {
+export function collectReferencedFragments(site: Site): Set<string> {
   const referenced = new Set<string>()
   for (const page of site.pages.values()) {
     walkFragmentRefs(manifestComponents(page), referenced)
