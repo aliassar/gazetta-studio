@@ -8023,6 +8023,18 @@
                             "required": ["width", "path", "size"]
                           }
                         },
+                        "animated": {
+                          "type": "boolean"
+                        },
+                        "frames": {
+                          "type": "number"
+                        },
+                        "duration": {
+                          "type": ["number", "null"]
+                        },
+                        "poster": {
+                          "type": ["string", "null"]
+                        },
                         "alt": {
                           "type": ["string", "null"]
                         },

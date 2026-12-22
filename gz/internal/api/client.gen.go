@@ -15728,16 +15728,20 @@ type PostApiV1AssetsNameLocaleBytesResponse struct {
 	JSON201 *struct {
 		BytesPath string `json:"bytesPath"`
 		Manifest  struct {
-			Alt         nullable.Nullable[string] `json:"alt,omitempty"`
-			Description *string                   `json:"description,omitempty"`
+			Alt         nullable.Nullable[string]  `json:"alt,omitempty"`
+			Animated    *bool                      `json:"animated,omitempty"`
+			Description *string                    `json:"description,omitempty"`
+			Duration    nullable.Nullable[float64] `json:"duration,omitempty"`
 			FocalPoint  *struct {
 				X float64 `json:"x"`
 				Y float64 `json:"y"`
 			} `json:"focalPoint,omitempty"`
+			Frames   *float64                   `json:"frames,omitempty"`
 			Hash     string                     `json:"hash"`
 			Height   nullable.Nullable[float64] `json:"height"`
 			Mime     string                     `json:"mime"`
 			Name     string                     `json:"name"`
+			Poster   nullable.Nullable[string]  `json:"poster,omitempty"`
 			Size     float64                    `json:"size"`
 			Title    *string                    `json:"title,omitempty"`
 			Variants []struct {
@@ -15769,16 +15773,20 @@ type PostApiV1AssetsNameLocaleBytesResponse struct {
 func (r PostApiV1AssetsNameLocaleBytesResponse) GetJSON201() *struct {
 	BytesPath string `json:"bytesPath"`
 	Manifest  struct {
-		Alt         nullable.Nullable[string] `json:"alt,omitempty"`
-		Description *string                   `json:"description,omitempty"`
+		Alt         nullable.Nullable[string]  `json:"alt,omitempty"`
+		Animated    *bool                      `json:"animated,omitempty"`
+		Description *string                    `json:"description,omitempty"`
+		Duration    nullable.Nullable[float64] `json:"duration,omitempty"`
 		FocalPoint  *struct {
 			X float64 `json:"x"`
 			Y float64 `json:"y"`
 		} `json:"focalPoint,omitempty"`
+		Frames   *float64                   `json:"frames,omitempty"`
 		Hash     string                     `json:"hash"`
 		Height   nullable.Nullable[float64] `json:"height"`
 		Mime     string                     `json:"mime"`
 		Name     string                     `json:"name"`
+		Poster   nullable.Nullable[string]  `json:"poster,omitempty"`
 		Size     float64                    `json:"size"`
 		Title    *string                    `json:"title,omitempty"`
 		Variants []struct {
@@ -23900,16 +23908,20 @@ func ParsePostApiV1AssetsNameLocaleBytesResponse(rsp *http.Response) (*PostApiV1
 		var dest struct {
 			BytesPath string `json:"bytesPath"`
 			Manifest  struct {
-				Alt         nullable.Nullable[string] `json:"alt,omitempty"`
-				Description *string                   `json:"description,omitempty"`
+				Alt         nullable.Nullable[string]  `json:"alt,omitempty"`
+				Animated    *bool                      `json:"animated,omitempty"`
+				Description *string                    `json:"description,omitempty"`
+				Duration    nullable.Nullable[float64] `json:"duration,omitempty"`
 				FocalPoint  *struct {
 					X float64 `json:"x"`
 					Y float64 `json:"y"`
 				} `json:"focalPoint,omitempty"`
+				Frames   *float64                   `json:"frames,omitempty"`
 				Hash     string                     `json:"hash"`
 				Height   nullable.Nullable[float64] `json:"height"`
 				Mime     string                     `json:"mime"`
 				Name     string                     `json:"name"`
+				Poster   nullable.Nullable[string]  `json:"poster,omitempty"`
 				Size     float64                    `json:"size"`
 				Title    *string                    `json:"title,omitempty"`
 				Variants []struct {
