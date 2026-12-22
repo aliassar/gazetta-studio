@@ -243,6 +243,8 @@ export type {
   HookPhase,
   HookScope,
   HookContext,
+  HookLogger,
+  ReadOnlySiteConfig,
   ReadOnlyStorageProvider,
   BeforeSaveHook,
   AfterSaveHook,
@@ -253,6 +255,14 @@ export type {
   AfterUploadHook,
   BeforeReviewTransitionHook,
   AfterReviewTransitionHook,
+  SaveResult,
+  PublishItem,
+  PublishHookResult,
+  UploadHookAsset,
+  UploadHookPayload,
+  UploadHookResult,
 } from './hooks/index.js'
+// `HookContext.principal` — who triggered the operation a hook runs for.
+export type { Principal } from './auth/types.js'
 
 // Editor — import from 'gazetta/editor' (separate entry point to avoid pulling Tiptap into server builds)

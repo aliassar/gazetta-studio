@@ -2244,7 +2244,7 @@ async function setupProductionMode(
   manifest: SiteManifest | null,
   anyArchived?: boolean | 'defer',
 ) {
-  // Same shape as dev mode — `gazetta serve` reads `admin.hooks`
+  // Same shape as dev mode — `gazetta admin` reads `admin.hooks`
   // factory contributions from the same site config.
   logDefaultedPublicTargets(targetConfigs)
   logNoAuditHome(targetConfigs)
