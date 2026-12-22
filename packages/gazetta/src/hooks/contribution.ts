@@ -81,9 +81,7 @@ export interface HookContribution {
    *   - `'github.com/org/repo'` — git-distributed plugin
    *   - any other unambiguous string the plugin author prefers
    *
-   * The reserved value `'site-local'` is auto-applied by the
-   * file-discovery walker (admin/hooks/*.ts) and SHOULD NOT be
-   * used by factory-supplied contributions.
+   * Site-local factories conventionally use `'site-local:<name>'`.
    */
   readonly source: string
   /** One or more handlers contributed by this package. */

@@ -23,6 +23,9 @@
  *     registers from inside a hook handler, for example, leaks past
  *     the registration window.
  *
+ *   - `HookContributionError`: an `admin.hooks` contribution is
+ *     malformed; thrown at boot by `validateHookContributions`.
+ *
  * # SOLID lenses
  *
  *   - SRP: each error class names one failure mode; consumers
@@ -103,9 +106,17 @@ export class RegistrationAfterInitError extends HookError {
 
   constructor(opts: { source: string; phase: string }) {
     super(
-      `Hook registration window has closed. Source "${opts.source}" attempted to register a "${opts.phase}" handler after admin init completed. Move the registration into the plugin's init() function.`,
+      `Hook registration window has closed. Source "${opts.source}" attempted to register a "${opts.phase}" handler after admin init completed. Hooks are registered only at boot: add the contribution to admin.hooks in site.config.ts.`,
     )
     this.source = opts.source
     this.phase = opts.phase
   }
+}
+
+/**
+ * An `admin.hooks` contribution is malformed (unknown phase, missing
+ * `hooks` array, uncalled factory, ...). Thrown at admin boot.
+ */
+export class HookContributionError extends HookError {
+  override readonly name = 'HookContributionError'
 }
