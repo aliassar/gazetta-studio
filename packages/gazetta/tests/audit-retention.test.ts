@@ -85,7 +85,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
     it('returns zero metrics when neither retention dimension is set', async () => {
       const { storage } = newStorage()
       await writeEvents(storage, 'a', [makeEvent('2026-05-04T10:00:00Z'), makeEvent('2026-05-04T11:00:00Z')])
-      const result = await pruneAuditEvents(storage, {})
+      const result = await pruneAuditEvents(storage, {}, { instance: 'a' })
       expect(result.eventsBefore).toBe(0)
       expect(result.eventsKept).toBe(0)
       expect(result.eventsEvicted).toBe(0)
@@ -97,7 +97,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
 
     it('handles missing audit directory', async () => {
       const { storage } = newStorage()
-      const result = await pruneAuditEvents(storage, { events: 100 })
+      const result = await pruneAuditEvents(storage, { events: 100 }, { instance: 'a' })
       expect(result.eventsBefore).toBe(0)
       expect(result.eventsEvicted).toBe(0)
       expect(result.filesInspected).toBe(0)
@@ -106,7 +106,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
     it('handles empty audit directory', async () => {
       const { storage } = newStorage()
       await storage.mkdir('.gazetta/audit')
-      const result = await pruneAuditEvents(storage, { events: 100 })
+      const result = await pruneAuditEvents(storage, { events: 100 }, { instance: 'a' })
       expect(result.eventsBefore).toBe(0)
       expect(result.filesInspected).toBe(0)
     })
@@ -122,7 +122,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
         makeEvent('2026-05-04T13:00:00Z', { scope: { kind: 'page', name: 'd' } }),
         makeEvent('2026-05-04T14:00:00Z', { scope: { kind: 'page', name: 'e' } }),
       ])
-      const result = await pruneAuditEvents(storage, { events: 3 })
+      const result = await pruneAuditEvents(storage, { events: 3 }, { instance: 'a' })
       expect(result.eventsBefore).toBe(5)
       expect(result.eventsKept).toBe(3)
       expect(result.eventsEvicted).toBe(2)
@@ -144,7 +144,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
         makeEvent('2026-05-04T14:00:00Z', { scope: { kind: 'page', name: 'b-mid' } }),
         makeEvent('2026-05-04T15:00:00Z', { scope: { kind: 'page', name: 'b-new' } }),
       ])
-      const result = await pruneAuditEvents(storage, { events: 3 })
+      const result = await pruneAuditEvents(storage, { events: 3 }, { instance: 'a' })
       expect(result.eventsKept).toBe(3)
       expect(result.eventsEvicted).toBe(2)
       // Both files modified — the two oldest came from 'a'.
@@ -157,7 +157,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
     it('no rewrites when count is within cap', async () => {
       const { storage } = newStorage()
       await writeEvents(storage, 'a', [makeEvent('2026-05-04T10:00:00Z'), makeEvent('2026-05-04T11:00:00Z')])
-      const result = await pruneAuditEvents(storage, { events: 100 })
+      const result = await pruneAuditEvents(storage, { events: 100 }, { instance: 'a' })
       expect(result.eventsBefore).toBe(2)
       expect(result.eventsEvicted).toBe(0)
       expect(result.filesRewritten).toBe(0)
@@ -179,7 +179,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
         makeEvent(now.toISOString(), { scope: { kind: 'page', name: 'now' } }),
       ])
       // Cutoff = 2 months back → 'old' evicted, 'recent' + 'now' kept.
-      const result = await pruneAuditEvents(storage, { maxAgeMonths: 2 })
+      const result = await pruneAuditEvents(storage, { maxAgeMonths: 2 }, { instance: 'a' })
       expect(result.eventsBefore).toBe(3)
       expect(result.eventsKept).toBe(2)
       expect(result.eventsEvicted).toBe(1)
@@ -192,9 +192,9 @@ describe('Cut 8 — pruneAuditEvents', () => {
       const ancient = new Date()
       ancient.setMonth(ancient.getMonth() - 24)
       await writeEvents(storage, 'a', [makeEvent(ancient.toISOString(), { scope: { kind: 'page', name: 'a' } })])
-      const r1 = await pruneAuditEvents(storage, { maxAgeMonths: null })
+      const r1 = await pruneAuditEvents(storage, { maxAgeMonths: null }, { instance: 'a' })
       expect(r1.eventsBefore).toBe(0) // neither dimension set → full no-op
-      const r2 = await pruneAuditEvents(storage, { maxAgeMonths: 0 })
+      const r2 = await pruneAuditEvents(storage, { maxAgeMonths: 0 }, { instance: 'a' })
       // 0 months is treated as no-op (positive int required per schema;
       // pruner is defensive against zero anyway).
       expect(r2.eventsEvicted).toBe(0)
@@ -224,7 +224,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
       // maxAgeMonths=3 → drops 'old' (6 months back).
       // events=2 → keeps the 2 newest of the survivors {t1, t2, t3, t4}
       // → {t3, t4}.
-      const result = await pruneAuditEvents(storage, { maxAgeMonths: 3, events: 2 })
+      const result = await pruneAuditEvents(storage, { maxAgeMonths: 3, events: 2 }, { instance: 'a' })
       expect(result.eventsBefore).toBe(5)
       expect(result.eventsKept).toBe(2)
       expect(result.eventsEvicted).toBe(3)
@@ -242,7 +242,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
       const valid1 = JSON.stringify(makeEvent('2026-05-04T10:00:00Z', { scope: { kind: 'page', name: 'a' } }))
       const valid2 = JSON.stringify(makeEvent('2026-05-04T11:00:00Z', { scope: { kind: 'page', name: 'b' } }))
       await storage.writeFile('.gazetta/audit/events-a.jsonl', `${valid1}\n{ broken json no closing brace\n${valid2}\n`)
-      const result = await pruneAuditEvents(storage, { events: 1 })
+      const result = await pruneAuditEvents(storage, { events: 1 }, { instance: 'a' })
       // 2 valid events present (malformed line skipped at parse).
       // Cap=1 → keep newest, evict 'a'. The rawLineCount counted the
       // malformed line, so eventsEvicted = rawLineCount - surviving =
@@ -259,7 +259,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
       const old = new Date()
       old.setMonth(old.getMonth() - 12)
       await writeEvents(storage, 'a', [makeEvent(old.toISOString(), { scope: { kind: 'page', name: 'old' } })])
-      const result = await pruneAuditEvents(storage, { maxAgeMonths: 1 })
+      const result = await pruneAuditEvents(storage, { maxAgeMonths: 1 }, { instance: 'a' })
       expect(result.eventsKept).toBe(0)
       expect(result.eventsEvicted).toBe(1)
       // File still exists (empty), not deleted.
@@ -276,7 +276,7 @@ describe('Cut 8 — pruneAuditEvents', () => {
         makeEvent('2026-05-04T17:00:00Z'),
       ])
       // Cap=4 → only one event evicted (the oldest from 'a').
-      const result = await pruneAuditEvents(storage, { events: 4 })
+      const result = await pruneAuditEvents(storage, { events: 4 }, { instance: 'a' })
       expect(result.eventsEvicted).toBe(1)
       expect(result.filesRewritten).toBe(1)
       expect(result.filesInspected).toBe(2)

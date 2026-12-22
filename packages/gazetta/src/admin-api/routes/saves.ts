@@ -6,6 +6,7 @@
  */
 import { createRoute, z } from '@hono/zod-openapi'
 import { bulkSave, type BulkItemFailure, type BulkItemRef } from '../../bulk-save.js'
+import { canEncodeRefName, DOTTED_ITEM_NAME_MESSAGE } from '../../item-name.js'
 import { currentOrigin, RUN_ID_PATTERN } from '../../request-origin.js'
 import type { HookRegistry } from '../../hooks/index.js'
 import type { ValidatorRegistry } from '../../validation/registry.js'
@@ -83,6 +84,9 @@ export function saveRoutes(
     const keys = items.map(i => `${i.kind}:${i.name}:${i.locale?.toLowerCase() ?? ''}`)
     const duplicate = keys.find((k, i) => keys.indexOf(k) !== i)
     if (duplicate) return problem(c, 400, 'BAD_REQUEST', `An item appears twice: ${duplicate}`)
+    if (items.some(i => i.ifNoneMatch && !i.locale && !canEncodeRefName(i.name))) {
+      return problem(c, 400, 'BAD_REQUEST', DOTTED_ITEM_NAME_MESSAGE)
+    }
     const create = items.find(i => i.ifNoneMatch && typeof i.manifest.template !== 'string')
     if (create) return problem(c, 400, 'BAD_REQUEST', `Creating ${create.name} needs a template`)
 

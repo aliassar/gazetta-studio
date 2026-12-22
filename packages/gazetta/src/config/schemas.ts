@@ -18,6 +18,20 @@
 
 import { z } from 'zod'
 
+const ADMIN_CACHE_METHODS = ['get', 'set', 'invalidate', 'invalidatePrefix', 'subscribe'] as const
+
+/** An AdminCache instance; its internals are the provider's business. */
+const adminCacheSchema = z.custom<unknown>(
+  value =>
+    typeof value === 'object' &&
+    value !== null &&
+    ADMIN_CACHE_METHODS.every(method => typeof (value as Record<string, unknown>)[method] === 'function'),
+  {
+    message:
+      'expected an admin cache such as memoryCache(). For CDN cache headers, set cache: { browser, edge } on a target or page instead.',
+  },
+)
+
 /**
  * Locale code per BCP 47 — accepts `en`, `en-gb`, `pt-br`, etc.
  * Permissive; downstream resolves the canonical form.
@@ -123,11 +137,10 @@ export const SiteConfigSchema = z
     targets: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     /**
      * AdminCache instance (Path X — operator constructs via factory call,
-     * e.g., `cache: memoryCache({...})`). Validated downstream by checking
-     * for the AdminCache method shape; Zod's role here is to accept the
-     * opaque constructed instance.
+     * e.g., `cache: memoryCache({...})`). Checked for the AdminCache
+     * methods only: the same key means CDN headers at target level.
      */
-    cache: z.unknown().optional(),
+    cache: adminCacheSchema.optional(),
     /**
      * Reserved for future foundations (auth, hooks, audit, notifications).
      * Each block is validated by its own factory at load time per the
@@ -198,7 +211,7 @@ export const GazettaConfigSchema = z
      */
     defaults: z
       .object({
-        cache: z.unknown().optional(),
+        cache: adminCacheSchema.optional(),
         audit: z.record(z.string(), z.unknown()).optional(),
       })
       .optional(),

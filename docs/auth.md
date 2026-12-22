@@ -22,11 +22,25 @@ export default defineSite({
     auth: {
       trust: 'cloudflare-access',
       teamDomain: 'acme', // your team domain at https://acme.cloudflareaccess.com
-      audience: 'https://admin.example.com', // optional but strongly recommended
+      audience: '4714c1358e65fe4b408ad6d432a5f878f08194bdb4752441fd56faefa9b2b6f2', // your application's AUD tag
     },
   },
 })
 ```
+
+## Running the admin
+
+Two commands serve the admin: `gazetta dev` while you develop, and `gazetta admin` in production, after `gazetta build`. Both mount it at `/admin`, so the API is at `/admin/api/v1/...` and previews at `/admin/preview/...`. `gazetta serve` serves the site only: it doesn't mount the admin, and `admin.auth` doesn't apply to it.
+
+Where each command listens, unless `--host <address>` says otherwise:
+
+| Command | `trust` | Listens on |
+|---|---|---|
+| `gazetta dev` | any | `127.0.0.1` |
+| `gazetta admin` | `none` | `127.0.0.1` |
+| `gazetta admin` | other | every interface, for the proxy or load balancer in front of it |
+
+With `trust: 'none'` every request gets the admin role, so `--host 0.0.0.0` gives everyone who can reach the port full control of the site.
 
 ## Trust modes
 
@@ -44,24 +58,36 @@ Or simply omit `admin.auth` entirely.
 
 ### `forwarded-user`
 
-Generic reverse-proxy mode for deployments behind oauth2-proxy, Authelia, Caddy `forward_auth`, traefik ForwardAuth, etc. The upstream layer authenticates and sets:
+Generic reverse-proxy mode: a proxy in front of the admin signs people in and passes who they are in these request headers, which are the only names Gazetta reads:
 
-- `X-Forwarded-User` (required) — opaque user id
+- `X-Forwarded-User` (required): the user id. It's also the actor id in the audit log and the `id` that `GET /api/v1/me` returns.
 - `X-Forwarded-Email` (optional)
 - `X-Forwarded-Groups` (optional, comma-separated; read by `roleMapping`, described under Roles and capabilities)
 
-**`trustedProxies` is required.** The forwarded headers carry no signature; anything that reaches the admin can set them. Gazetta accepts them only on a connection from an address in `trustedProxies`: the proxy's address as the admin's server sees it. Addresses named in headers such as `X-Forwarded-For` don't count. List the proxies that connect to the admin directly.
+How common proxies send them:
+
+| Proxy | Setup |
+|---|---|
+| oauth2-proxy (proxy mode) | Sends `X-Forwarded-User`, `X-Forwarded-Email` and `X-Forwarded-Groups` as they are (with `--pass-user-headers`, on by default) |
+| Caddy with Authelia | Authelia answers with `Remote-User`, `Remote-Email` and `Remote-Groups`; rename them in Caddy's `forward_auth` block: `copy_headers Remote-User>X-Forwarded-User Remote-Email>X-Forwarded-Email Remote-Groups>X-Forwarded-Groups` |
+| traefik ForwardAuth | traefik copies the headers named in `authResponseHeaders` from the auth server's answer and creates none itself, so use an auth server whose answer includes `X-Forwarded-User` (and, if you use them, `X-Forwarded-Email` and `X-Forwarded-Groups`), and list those names in `authResponseHeaders` |
+
+A request that arrives without `X-Forwarded-User` from these names gets `401`.
+
+**`trustedProxies` is required.** The forwarded headers carry no signature; anything that reaches the admin can set them. Gazetta accepts them only on a connection from an address in `trustedProxies`: the proxy's address as the admin's server sees it. Addresses named in headers such as `X-Forwarded-For` don't count. List the proxies that connect to the admin directly; a proxy on the same machine connects from `127.0.0.1` or `::1`, so list those.
+
+A connection from any other address gets `401` on every `/api/*` route except `/api/health`, with or without identity headers. `/api/health` answers `200` from any address, so container health checks can call it directly.
 
 ```ts
 admin: {
   auth: {
     trust: 'forwarded-user',
-    trustedProxies: ['10.0.0.0/8', 'fd00::/8'], // IPv4 + IPv6 CIDRs supported
+    trustedProxies: ['127.0.0.1', '::1', '10.0.0.0/8'], // IPv4 + IPv6 addresses and CIDRs
   },
 }
 ```
 
-For dev environments or trusted private networks (Tailscale, internal VPNs):
+For development only:
 
 ```ts
 admin: {
@@ -72,23 +98,25 @@ admin: {
 }
 ```
 
+`allowAnyOrigin` turns the check off: anyone who can reach the admin can send `X-Forwarded-User: alice` and act as Alice, with her role. On a shared network (a tailnet, a VPN) that means every member can act as every other, so use `trustedProxies` there.
+
 Without `trustedProxies` AND without `allowAnyOrigin`, admin boot fails — there's no safe default.
 
 ### `cloudflare-access`
 
-Cloudflare Zero Trust / Access fronting the admin. Gazetta verifies the JWT in `Cf-Access-Jwt-Assertion` (or the `CF_Authorization` cookie) against Cloudflare's published JWKS.
+Cloudflare Zero Trust / Access fronting the admin. Gazetta verifies the JWT in the `Cf-Access-Jwt-Assertion` header, which Cloudflare adds to every request it passes on, against Cloudflare's published JWKS. The `CF_Authorization` cookie is read only as a fallback when the header is missing: Cloudflare doesn't guarantee the cookie is passed.
 
 ```ts
 admin: {
   auth: {
     trust: 'cloudflare-access',
     teamDomain: 'acme', // your team's subdomain at *.cloudflareaccess.com
-    audience: 'https://admin.example.com', // optional but strongly recommended
+    audience: '4714c1358e65fe4b408ad6d432a5f878f08194bdb4752441fd56faefa9b2b6f2', // your application's AUD tag
   },
 }
 ```
 
-Setting `audience` prevents token replay across other Access-protected apps in the same team domain. Cloudflare Access automatic key rotation is handled by `jose`'s `createRemoteJWKSet`.
+`audience` is the Access application's AUD tag, a 64-character hex string: copy it from Zero Trust → Access → Applications → your application. It isn't the application's URL; with a URL every request gets `401` (`unexpected "aud" claim value`). It's optional, but set it: it stops a token from another Access application in the same team being accepted here. Cloudflare Access automatic key rotation is handled by `jose`'s `createRemoteJWKSet`.
 
 ### `azure-easy-auth`
 
@@ -98,7 +126,7 @@ Azure App Service's built-in authentication ("Easy Auth"). The platform sandboxe
 admin: { auth: { trust: 'azure-easy-auth' } }
 ```
 
-The App Service sandbox is the trust boundary. **Do not run `gazetta serve` directly with this trust mode** — without the sandbox, anyone can set the header.
+The App Service sandbox is the trust boundary. **Run `gazetta admin` only inside App Service with this trust mode**: without the sandbox, anyone can set the header.
 
 ### `aws-cognito`
 
@@ -126,7 +154,7 @@ Tailscale Serve fronting the admin on the same machine. Serve passes tailnet req
 admin: { auth: { trust: 'tailscale' } }
 ```
 
-The header `Tailscale-User-Login` (e.g., `alice@example.ts.net`) carries the identity. Gazetta accepts it only on a connection from the same machine (`127.0.0.1` or `::1`), which is how Serve connects; identity headers on any other connection get `401`. Run the admin where Serve runs, and start it with `--host 127.0.0.1` so it's reachable only through Serve, as Tailscale recommends.
+The header `Tailscale-User-Login` (e.g., `alice@example.ts.net`) carries the identity. Gazetta accepts it only on a connection from the same machine (`127.0.0.1` or `::1`), which is how Serve connects; identity headers on any other connection get `401`. Run the admin where Serve runs. `gazetta admin` with this trust mode listens on every interface (see [Running the admin](#running-the-admin)), so start it with `--host 127.0.0.1` to keep it reachable only through Serve, as Tailscale recommends; `gazetta dev` listens there already.
 
 Every tailnet user who reaches the admin gets the same role: `defaultRole`, a built-in role or one declared in `roles` (default `editor`). Serve sends no group information, so `roleMapping` isn't supported in this mode and is refused at startup. Use tailnet ACLs to decide who can reach the admin.
 
@@ -146,21 +174,21 @@ Roles are predefined capability sets. Each authenticated user gets exactly one r
 | `editor` | `read:*` + `edit:*` + `publish:non-production` + `review:submit` + `publish:request` |
 | `viewer` | `read:*` |
 
-Editor explicitly does NOT have `publish:production` or `delete:*` or `configure:site`. With `publish:request`, an editor's publish to a target that requires approval (`requiresPublishApproval: true`) creates a publish request instead of publishing, production included.
+Editor explicitly does NOT have `publish:production`, `publish:approve`, `review:approve`, `delete:*` (so no archive, purge or delete), `restore:history` (no undo, rollback or history restore), `read:audit-log` or `configure:site`. `read:*` doesn't grant `read:audit-log`: only `*` or the exact capability does, so neither editors nor viewers can read the audit log. With `publish:request`, an editor's publish to a target that requires approval (`requiresPublishApproval: true`) creates a publish request instead of publishing, production included.
 
 ### Capability vocabulary
 
 | Domain | Capabilities |
 |---|---|
 | Read | `read:pages`, `read:fragments`, `read:assets`, `read:audit-log` |
-| Edit | `edit:pages`, `edit:fragments`, `edit:assets`, `edit:locale-variants` |
+| Edit | `edit:pages`, `edit:fragments`, `edit:assets`, `edit:locale-variants` (accepted in roles, but not enforced yet: no route checks it, so on its own it allows no saves; [#2013](https://github.com/gazetta-studio/gazetta-studio/issues/2013)) |
 | Delete | `delete:pages`, `delete:fragments`, `delete:assets` |
 | Archive | `archive:pages`, `archive:fragments` (held by anyone with the matching `delete:*`) |
 | Publish | `publish:non-production`, `publish:production`, `publish:request`, `publish:approve` |
-| Configure | `configure:site`, `configure:targets` |
+| Configure | `configure:site`, `configure:targets` (accepted in roles, but not enforced: no route checks it yet) |
 | History | `restore:history` |
 | Review | `review:submit`, `review:approve` |
-| Wildcards | `read:*`, `edit:*`, `delete:*`, `publish:*`, `*` |
+| Wildcards | `read:*`, `edit:*`, `delete:*`, `publish:*`, `review:*`, `*` |
 
 ### Custom roles
 
@@ -183,7 +211,7 @@ admin: {
 }
 ```
 
-Custom roles can't redefine built-in role names (`admin`, `editor`, `viewer`) — that's flagged at boot.
+Custom roles can't redefine built-in role names (`admin`, `editor`, `viewer`): the admin refuses to start, naming the role.
 
 ### Group-claim → role mapping
 
@@ -207,6 +235,8 @@ admin: {
 - `map`: upstream group name → Gazetta role name, a built-in role or one declared in `roles`. When a user is in several mapped groups, the first entry in `map` that matches wins, so list the most powerful role first.
 - `defaultRole` (optional): the role for users in none of the mapped groups. Leave it out, or set it to `null`, to turn those users away with `401`.
 
+A role named in `map` or `defaultRole` that is neither built in nor declared in `roles` stops the admin at startup, with a message naming the role.
+
 `roleMapping` works with `forwarded-user`, `cloudflare-access`, `azure-easy-auth` and `aws-cognito`. `tailscale` refuses it, because Tailscale Serve sends no groups; use its `defaultRole` instead.
 
 ## What content can publish
@@ -228,28 +258,38 @@ Authenticated users see what they can't do (the `missing` capability + their `ro
 
 ## Per-route capability matrix
 
-API routes live under `/api/v1` (under `/admin/api/v1` when the admin is mounted at `/admin`), and `GET /api/version` lists the API versions the admin supports. Every `/api/v1/*` route gates on a specific capability. The route → capability mapping:
+API routes live under `/api/v1`, and `GET /api/version` lists the API versions the admin supports. The CLI mounts the admin at `/admin`, so the paths below start with `/admin` there (`/admin/api/v1/pages`, `/admin/preview/home`). Most routes need a capability; `GET /api/v1/me`, `GET /api/health`, `GET /api/version` and the sign-in routes don't. The route → capability mapping:
 
 | Routes | Capability |
 |---|---|
 | `GET /api/v1/site`, `/api/v1/pages*`, `/api/v1/fragments*`, `/api/v1/templates*`, `/api/v1/fields`, `/api/v1/compare`, `/api/v1/history`, `/api/v1/targets`, `/api/v1/dependents` | `read:pages` (or scoped `read:fragments` / `read:assets`) |
-| `POST/PUT /api/v1/pages*`, `/api/v1/fragments*` | `edit:pages` / `edit:fragments` |
-| `POST /api/v1/pages/:name/archive`, `/api/v1/fragments/:name/archive`; a rename with `keepAlias: false` | `archive:pages` / `archive:fragments` |
-| `DELETE /api/v1/pages/*`, `/api/v1/fragments/*` (delete and purge) | `delete:pages` / `delete:fragments` |
+| `GET /api/v1/validation/issues`, and the dev server's `/__validation` stream | `read:pages` |
+| `GET` and `POST /preview/*` (outside `/api`) | `read:pages` |
+| `POST/PUT /api/v1/pages*`, `/api/v1/fragments*`; `POST /api/v1/saves` (per item) | `edit:pages` / `edit:fragments` |
+| `POST /api/v1/pages/:name/unarchive`, `PATCH /api/v1/pages/:name/alias` (and the `/api/v1/fragments/...` equivalents) | `edit:pages` / `edit:fragments` |
+| `POST /api/v1/pages/:name/rename`, `/api/v1/fragments/:name/rename` | `edit:pages` / `edit:fragments`; with `keepAlias: false`, also `archive:pages` / `archive:fragments` |
+| `POST /api/v1/page-redirects`, `/api/v1/fragment-redirects` | `edit:pages` / `edit:fragments` |
+| `POST /api/v1/pages/:name/archive`, `/api/v1/fragments/:name/archive` | `archive:pages` / `archive:fragments` |
+| `DELETE /api/v1/pages/:name`, `/api/v1/fragments/:name`; `DELETE /api/v1/pages/:name/purge`, `/api/v1/fragments/:name/purge` | `delete:pages` / `delete:fragments` |
 | `GET /api/v1/assets*` | `read:assets` |
-| `POST/PATCH /api/v1/assets*` | `edit:assets` |
+| `POST/PATCH /api/v1/assets*` (upload, alt text, rename, replace, suggest alt), `POST` and `DELETE /api/v1/assets/:name/locale-bytes` | `edit:assets` |
 | `DELETE /api/v1/assets/:name` | `delete:assets` |
 | `POST /api/v1/history/{undo,restore}` | `restore:history` |
+| `GET /api/v1/audit` | `read:audit-log` |
 | `GET /api/v1/review/{page,fragment}/:name` | `read:pages` / `read:fragments` |
 | `POST /api/v1/review/{page,fragment}/:name/{submit,withdraw}` | `review:submit` |
 | `POST /api/v1/review/{page,fragment}/:name/{approve,reject}` | `review:approve` |
 | `GET /api/v1/runs/:runId` | `read:pages` |
-| `POST /api/v1/runs/:runId/revert` | `edit:pages` / `edit:fragments` for the items it puts back; items the run created are archived only with `archive:pages` / `archive:fragments`, and listed as skipped otherwise. A token needs no elevation. |
-| `POST /api/v1/publish*`, `/api/v1/fetch` | `publish:non-production`; publishing to, or fetching into, a target whose `environment` is `production` also needs `publish:production`. For a target that requires publish approval, `POST /api/v1/publish` and `/api/v1/publish/stream` need `publish:request` instead, and create a request: a Gazetta token needs no elevation for it |
+| `POST /api/v1/runs/:runId/revert` | `read:pages`, then `edit:pages` / `edit:fragments` for the items it puts back; items the run created are archived only with `archive:pages` / `archive:fragments`, and listed as skipped otherwise. A token needs no elevation. |
+| `POST /api/v1/publish/audit` (the pre-publish check) | `publish:non-production` or `publish:request` |
+| `POST /api/v1/publish`, `/api/v1/publish/stream`, `/api/v1/fetch` | `publish:non-production`; publishing to, or fetching into, a target whose `environment` is `production` also needs `publish:production`. For a target that requires publish approval, `POST /api/v1/publish` and `/api/v1/publish/stream` need `publish:request` instead, and create a request: a Gazetta token needs no elevation for it |
 | `GET /api/v1/system/cache/*` | `configure:site` |
-| `GET /api/health` | (no gate; intentionally public) |
+| `GET /api/v1/me` | (no capability; `401` without a signed-in user. With `trust: 'none'`, every request is the admin, so it answers `200`) |
+| `GET /api/health` | (no gate; public, also outside `trustedProxies` and without the `GAZETTA_TOKEN` bearer token, so a lapsed sign-in never makes the admin look offline) |
 | `GET /api/version` | (no gate; the exact Gazetta version is included only for a signed-in caller) |
 | `/api/v1/auth/*` | (no capability; approving or denying a sign-in needs a signed-in browser, see [Signing in from the command line](#signing-in-from-the-command-line)) |
+
+"No gate" means no capability: with `forwarded-user`, a connection from outside `trustedProxies` still gets `401` on every `/api/*` route except `/api/health`, and with `GAZETTA_TOKEN` set, every `/api/*` route except `/api/health` needs the bearer token (below).
 
 ## Signing in from the command line
 
@@ -372,26 +412,31 @@ Where it says no, only the agent's own judgement and your agent client's setting
 
 ## Composing with the bearer-token guard
 
-The legacy `GAZETTA_TOKEN` environment variable adds an `Authorization: Bearer <token>` check to every `/api` request, before the principal middleware. Two limits:
+The legacy `GAZETTA_TOKEN` environment variable adds an `Authorization: Bearer <token>` check to every `/api/*` request except `/api/health` (`/api/version` included), before the configured trust mode runs. It doesn't cover `/preview/*` or the dev server's `/__validation` stream. A request has to pass both checks:
 
-- The token carries no identity. With any `trust` mode other than `none`, a request with only the bearer token has no principal and is refused (`401`), so the token can't give CI or scripts access to an admin behind upstream auth.
-- The admin's own browser requests don't send the token, so setting `GAZETTA_TOKEN` also locks out the admin UI. Use it only for a server reached through the API alone, with `trust: 'none'`.
+- The token carries no identity. With any `trust` mode other than `none`, a request with only the bearer token has no principal and gets `401`, so the token can't give CI or scripts access to an admin behind upstream auth. A request with only the upstream identity gets `401` from the token check.
+- The admin's own browser requests don't send the token, so setting `GAZETTA_TOKEN` also locks you out of the admin in the browser. Don't use it for a solo setup you edit in the browser: put the admin behind a login layer, or keep it on `127.0.0.1`.
 
-For the command line and agents on hosted admins, use [Gazetta tokens](#signing-in-from-the-command-line) instead.
+The token check's `401` is a problem body with `code: "UNAUTHENTICATED"` and no `WWW-Authenticate` header. Use it only for an admin reached through the API alone, with `trust: 'none'`:
 
 ```bash
-GAZETTA_TOKEN=$(openssl rand -base64 32) gazetta serve
+export GAZETTA_TOKEN=$(openssl rand -base64 32)
+gazetta admin &
+curl -H "Authorization: Bearer $GAZETTA_TOKEN" http://127.0.0.1:3000/admin/api/v1/pages
 ```
+
+For the command line and agents on hosted admins, use [Gazetta tokens](#signing-in-from-the-command-line) instead.
 
 ## Multi-instance correctness
 
 - `Principal` is per-request; nothing is cached cross-request
-- Role-mapping table loads from `site.config.ts` at boot; reread on `site.config.ts` change via the dev file watcher
+- `admin.auth` (trust mode, roles, role mapping) is read once when the admin starts; each instance loads it independently
 - `cloudflare-access` JWT verification uses `createRemoteJWKSet` which fetches + caches keys per-instance; rotations are picked up by each instance independently. `aws-cognito` fetches ALB keys per key id and caches them in a bounded LRU (no expiry needed; a key never changes for its kid)
-- Source-IP whitelist parses once at boot; per-request matches are O(N) over already-parsed rules
+- The `trustedProxies` list parses once at boot; per-request matches are O(N) over already-parsed rules
 
 ## Operational notes
 
 - **Boot fails fast** on misconfigured `admin.auth`. An invalid trust mode, missing required field (e.g., `cloudflare-access` without `teamDomain`), or missing `trustedProxies`-without-`allowAnyOrigin` for `forwarded-user` throws `AuthConfigurationError` before the admin starts serving.
 - **JWT verification fails closed.** If Cloudflare's JWKS endpoint is unreachable, Gazetta returns 401 — does not let unsigned tokens through.
-- **Logs do not include credentials.** Auth failure messages surface to the operator (admin-API audience) but never leak token contents.
+- **Changing `admin.auth` needs a restart.** `gazetta dev` reloads other parts of `site.config.ts` when you save it, but not the auth settings: restart `gazetta dev` or `gazetta admin` after changing them.
+- **Logs do not include credentials.** A `401` from the trust mode names why the request was refused (for example an untrusted proxy address or a JWT claim that didn't match) in its body, to whoever sent the request, but never echoes token contents. The `GAZETTA_TOKEN` check's `401` only says `Unauthorized`, whether the token was missing or wrong.

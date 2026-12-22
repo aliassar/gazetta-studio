@@ -244,4 +244,26 @@ describe('error surfaces', () => {
       expect((err as ConfigValidationError).filePath).toMatch(/site\.config\.ts$/)
     }
   })
+
+  it('rejects a site-level cache that is not an AdminCache (#1374)', async () => {
+    const dir = join(tmp, 'cdn-cache-at-site-level')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'site.config.ts'), `export default { name: 'x', cache: { browser: 0, edge: 60 } }`)
+    const err = await loadSiteConfig(dir).catch(e => e)
+    expect(err).toBeInstanceOf(ConfigValidationError)
+    expect((err as Error).message).toMatch(/cache:/)
+    expect((err as Error).message).toContain('memoryCache()')
+    expect((err as Error).message).toContain('cache: { browser, edge }')
+  })
+
+  it('accepts a site-level cache built with memoryCache()', async () => {
+    const dir = join(tmp, 'memory-cache-at-site-level')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, 'site.config.ts'),
+      `import { memoryCache } from '../../../../../src/cache/factories.js'\nexport default { name: 'x', cache: memoryCache() }`,
+    )
+    const loaded = await loadSiteConfig(dir)
+    expect(loaded?.config.name).toBe('x')
+  })
 })

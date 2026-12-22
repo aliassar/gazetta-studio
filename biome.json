@@ -16,7 +16,8 @@
       "!**/test-results",
       "!**/playwright-report",
       "!**/reports",
-      "!package-lock.json"
+      "!package-lock.json",
+      "!bots/*/skip-list.json"
     ]
   },
   "formatter": {

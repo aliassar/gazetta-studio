@@ -78,6 +78,10 @@ export function auditMiddleware(opts: AuditMiddlewareOptions) {
       headers.set(key.toLowerCase(), value)
     })
     const peerIp = connectionAddress(c)
+    const requestId = headers.get('x-request-id')
+    const logFailure = opts.logFailure
+    const requestLogFailure: AuditFailureLogger | undefined =
+      logFailure && (entry => logFailure(entry, requestId ? { requestId } : undefined))
     const ctx = createAuditContext({
       providers: opts.providers,
       strict: opts.strict,
@@ -91,7 +95,7 @@ export function auditMiddleware(opts: AuditMiddlewareOptions) {
       principal,
       headers,
       peerIp,
-      logFailure: opts.logFailure,
+      logFailure: requestLogFailure,
     })
     c.set('audit', ctx)
     if (opts.refusals) c.set('refusals', opts.refusals)

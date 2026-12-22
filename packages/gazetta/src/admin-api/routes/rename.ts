@@ -59,7 +59,7 @@ import { createRoute } from '@hono/zod-openapi'
 import type { Context } from 'hono'
 import { join } from 'node:path'
 import type { SourceContextResolver } from '../source-context.js'
-import type { Site } from '../../site-loader.js'
+import { canEncodeRefName, DOTTED_ITEM_NAME_MESSAGE } from '../../item-name.js'
 import { findArchivesAliasingInSite, findFragmentUsersInSite } from '../../site-users.js'
 import { loadSiteFromSource } from '../source-context.js'
 import type { SourceContext } from '../source-context.js'
@@ -202,6 +202,8 @@ async function handleRename(
     return c.json(response, 200)
   }
 
+  if (!canEncodeRefName(toName)) return problem(c, 400, 'BAD_REQUEST', DOTTED_ITEM_NAME_MESSAGE)
+
   // Look up the source manifest.
   const fromManifest = lookupManifest(site, handle.scopeKind, fromName)
   if (!fromManifest) {
@@ -236,6 +238,17 @@ async function handleRename(
     return problem(c, 409, 'ARCHIVE_HAS_LIVE_REFS', undefined, { liveRefs })
   }
 
+  // Both archiving the old name and retargeting earlier aliases can
+  // write reference files. Check their names before creating anything.
+  if (keepAlias && !canEncodeRefName(fromName)) {
+    return problem(c, 400, 'BAD_REQUEST', "Can't keep an alias for a name with a dot (.). Rename without an alias.")
+  }
+  const aliases = findArchivesAliasingInSite(site, fromName).filter(ref => ref.source === handle.refSource)
+  const dotted = aliases.find(ref => !canEncodeRefName(ref.name))
+  if (dotted) {
+    return problem(c, 400, 'BAD_REQUEST', `Can't update alias "${dotted.name}" because its name contains a dot (.).`)
+  }
+
   // Track step progress for I1's RENAME_PARTIAL response.
   const completed: Array<'create-new' | 'archive-old' | 'flatten-cascade'> = []
 
@@ -260,7 +273,7 @@ async function handleRename(
     // Q3 G1 invariant: any archive whose aliasOf was fromName now
     // points at toName instead. Parallel rewrites — each touches a
     // distinct manifest; no contention.
-    const flattened = await flattenAliasChain(source, site, handle, fromName, toName)
+    const flattened = await flattenAliasChain(source, handle, aliases, toName)
     completed.push('flatten-cascade')
 
     // ─── Cache invalidation ─────────────────────────────────────────
@@ -446,21 +459,12 @@ async function archiveOld(
  */
 async function flattenAliasChain(
   source: SourceContext,
-  site: Site,
   handle: ItemHandle,
-  fromName: string,
+  aliases: ItemRef[],
   toName: string,
 ): Promise<string[]> {
-  const aliasingArchives = findArchivesAliasingInSite(site, fromName)
-  if (aliasingArchives.length === 0) return []
-
-  // Read each archive's current manifest, rewrite its aliasOf, write
-  // back, update the sidecar diff. Filter by source kind to match
-  // ItemHandle (page archives can alias pages; fragment archives can
-  // alias fragments — we don't cross the boundary).
-  const rewrites = aliasingArchives
-    .filter(ref => ref.source === handle.refSource)
-    .map(async ref => {
+  return Promise.all(
+    aliases.map(async ref => {
       const dir = source.contentRoot.path(`${handle.scopeKind}s`, ref.name)
       const path = join(dir, ref.locale ? handle.filename.replace(/\.json$/, `.${ref.locale}.json`) : handle.filename)
       const raw = await source.storage.readFile(path)
@@ -479,9 +483,8 @@ async function flattenAliasChain(
       await source.storage.writeFile(path, serialized)
       await rebuildArchiveAliases(source.contentRoot, ref, oldManifest, newManifest)
       return ref.name
-    })
-
-  return Promise.all(rewrites)
+    }),
+  )
 }
 
 /**

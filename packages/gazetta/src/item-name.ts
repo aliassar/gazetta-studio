@@ -13,6 +13,16 @@ export function isSafeItemName(name: string): boolean {
 
 export const UNSAFE_ITEM_NAME_MESSAGE = "Names can't be empty, start with /, contain \\, or have an empty, . or .. part"
 
+/**
+ * encodeRefName uses a dot for each slash. Keep this separate from
+ * path safety so assets and existing items with dots remain readable.
+ */
+export function canEncodeRefName(name: string): boolean {
+  return !name.includes('.')
+}
+
+export const DOTTED_ITEM_NAME_MESSAGE = "Page and fragment names can't contain a dot (.)"
+
 export interface ItemPath {
   /** The collection folder, or null for an asset-style bare name. */
   folder: 'pages' | 'fragments' | 'templates' | 'assets' | null

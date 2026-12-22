@@ -27,7 +27,9 @@
  * invariants.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createContentRoot } from '../src/content-root.js'
 import { createHistoryProvider } from '../src/history-provider.js'
+import { recordWrite } from '../src/history-recorder.js'
 import { type MemoryStorage, memoryStorage } from './_helpers/memory-storage.js'
 
 // ---------------------------------------------------------------------------
@@ -201,6 +203,46 @@ describe('history fault injection — mid-manifest-write failure', () => {
     // Index must not list a phantom revision
     const idx = await readIndex(storage)
     expect(idx).toBeNull()
+  })
+})
+
+describe('snapshot-delta history writes', () => {
+  it.each([
+    { name: 'changed blob', prefix: '.gazetta/history/objects/' },
+    { name: 'revision manifest', prefix: '.gazetta/history/revisions/' },
+  ])('does not append a revision on $name write failure', async ({ name, prefix }) => {
+    const storage = memoryStorage()
+    const ordinary = createHistoryProvider({ storage })
+    const prior = await ordinary.recordRevision({
+      operation: 'save',
+      items: new Map([['keep', 'original']]),
+    })
+    const priorSnapshot = (await ordinary.readRevision(prior.id)).snapshot
+    const before = await readIndex(storage)
+    const faulted = withFault(storage, {
+      match: path => path.startsWith(prefix),
+      skipUntilFail: 0,
+      error: `cannot write ${name}`,
+    })
+    const history = createHistoryProvider({ storage: faulted })
+    const read = vi.spyOn(faulted, 'readBytes')
+    const input = {
+      history,
+      contentRoot: createContentRoot(faulted),
+      operation: 'save' as const,
+      items: [{ path: 'edit', content: 'changed' }],
+    }
+
+    await expect(recordWrite(input)).rejects.toThrow(`cannot write ${name}`)
+    expect(read).not.toHaveBeenCalled()
+    expect(await readIndex(storage)).toEqual(before)
+    expect((await history.listRevisions()).map(rev => rev.id)).toEqual([prior.id])
+
+    const next = await recordWrite(input)
+    const snapshot = (await history.readRevision(next.id)).snapshot
+    expect(read).not.toHaveBeenCalled()
+    expect(snapshot.keep).toBe(priorSnapshot.keep)
+    expect(new TextDecoder().decode(await history.readBlob(snapshot.edit!))).toBe('changed')
   })
 })
 

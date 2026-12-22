@@ -133,6 +133,13 @@ French alt is stored in the French version of the asset
 (`hero.asset.fr.json`), next to any French file you uploaded. Adding or
 removing a language's file keeps that language's alt.
 
+Site health follows alt edits. When you clear or set an asset's
+default alt, the pages and fragments that show it in a field that
+requires alt, in every language, gain or lose their missing-alt issue
+without a save of their own. (That check reads the default alt only, so
+a French alt doesn't clear it.) Replacing, renaming or deleting an asset, and adding or
+removing a language's file, re-check them the same way.
+
 When AI alt-text is configured for the active target, a `✨ Suggest`
 button appears below the alt editor. Clicking it asks the configured
 provider to describe the image; the suggestion fills the alt input

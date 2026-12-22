@@ -29,7 +29,6 @@
  *   - DIP: `loadSite()` wraps once at construction; consumers depend
  *     on `site.cache: AdminCache`.
  */
-import { encodeRefName } from '../hash.js'
 import type { AdminCache, CacheStats, InvalidationEvent } from './types.js'
 
 /**
@@ -42,7 +41,7 @@ const SITE_NAMESPACE = 'site'
 /**
  * Wrap an `AdminCache` with per-site key scoping. Every key written,
  * read, or invalidated through the returned cache is transparently
- * prefixed with `site:{encoded-name}:`.
+ * prefixed with `site:{percent-encoded-name}:`.
  *
  * Examples (with siteName = 'main'):
  *   inner.set('site:main:pages:home', value)  ← stored
@@ -62,7 +61,10 @@ export function forSite(inner: AdminCache, siteName: string): AdminCache {
   if (!siteName) {
     throw new Error('forSite: siteName must be a non-empty string')
   }
-  const encodedName = encodeRefName(siteName)
+  // Site names are display names (`acme.com`, `Gazetta Studio`), not
+  // reference names; percent-encoding escapes `:` so one site's prefix
+  // can't be another's.
+  const encodedName = encodeURIComponent(siteName)
   const sitePrefix = `${SITE_NAMESPACE}:${encodedName}:`
 
   function wrap(key: string): string {

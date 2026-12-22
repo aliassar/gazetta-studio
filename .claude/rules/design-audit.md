@@ -269,6 +269,7 @@ Every write **attempt** — success and write-class rejection:
 | `publish` (any target) | `success`, `write-failed`, `validation-failed`, `hook-cancelled`, `forbidden`, `unauthenticated` |
 | `delete` (page, fragment, or asset) | `success`, `forbidden`, `unauthenticated` |
 | `restore` (history rollback) | `success`, `forbidden`, `unauthenticated` |
+| `archive` (archiving a page or fragment: `POST …/archive`, `DELETE` without `?permanent`, an alias edit, a create that replaces an archive; a refusal is recorded under the capability checked: `delete` for `DELETE`, `save` for alias edits and creates) | `success`, `forbidden`, `unauthenticated` |
 | `configure-roles` (`site.config.ts`'s `admin.auth.roleMapping` change) | `success`, `validation-failed`, `forbidden`, `unauthenticated` |
 | `sign-in` (a write request refused before a route is matched: the `GAZETTA_TOKEN` guard, or the identity provider rejecting the request) | `unauthenticated` |
 
@@ -414,7 +415,7 @@ export default defineSite({
 | `truncated` | browser family + major version (e.g., `Chrome/119`); drops fingerprinting detail |
 
 Lower priority than IP — most operators don't enable. No `hashed` mode for UA (low entropy makes hashing weak; if you want privacy, use `truncated` or `none`).
-- Right-to-be-forgotten: future `gazetta audit scrub --actor=alice@example.com` CLI replaces actor field with `[scrubbed-{hash}]` in existing revisions. Hash is non-reversible. Required for GDPR-compliant operators. Trigger: validation Cut 5 CLI rewrite.
+- Right-to-be-forgotten: future `gazetta audit scrub --actor=alice@example.com` CLI replaces actor field with `[scrubbed-{hash}]` in existing revisions. Hash is non-reversible. Required for GDPR-compliant operators. Trigger: an operator asks for it (see Future directions).
 
 ### Pseudonymization (`admin.audit.actorPseudonym`)
 
@@ -531,6 +532,20 @@ export default defineSite({
 
 **Migration**: existing sites without `audit.retention` block inherit history retention (no breaking change).
 
+### Pruning across instances
+
+Each admin instance appends to its own events file (`.gazetta/audit/events-{instance}.jsonl`), and its pruner trims that file. A pruner also trims another instance's file, to both `events` and `maxAgeMonths`, once nothing has been appended to it for 7 days: its newest event is more than 7 days old. Instance ids change on every Cloud Run start and every Kubernetes or Fly reschedule, so most files belong to instances that no longer run; this way both limits hold for them too, at most 7 days late. Before writing another instance's file, the pruner reads it again and skips it if it changed. When the trim leaves that file with no events, the pruner deletes it instead, so files of stopped instances don't pile up. Audit queries and pruners skip an events file that disappears between listing and reading it; follows from the delete.
+
+The cost: a prune of another instance's file can still overlap that instance's append in the moment between the re-read and the write, losing the appended event; the same holds for a delete. It needs an instance that is still running and appends its first event after 7 days without one. Rewriting every instance's file at any time, as the pruner did before, lost events from busy instances too (#1366).
+
+Decided: maintainer, 2026-12-12 (#2012)
+
+| Rejected | Why |
+|---|---|
+| Keep another instance's file when a trim empties it | Cloud Run makes a new file on every instance start, so empty files would pile up, and every audit query and prune reads each one |
+| Delete another instance's file once every event in it is past `maxAgeMonths` | A stopped instance's older events would outlive `maxAgeMonths` until its newest one expired, and with only `events` set its file would never be trimmed. A loss would need an instance idle for `maxAgeMonths`, which is rarer |
+| Prune only an instance's own file; operators delete old instances' files by hand | No event could be lost, but retention limits wouldn't hold on Cloud Run, Kubernetes or Fly, where most files belong to instances that no longer run |
+
 ## Tampering limitation
 
 Audit log lives in target's writable storage; an admin with write access can edit revisions. v1 accepts this; external-sink Providers (v2) are the upgrade path for high-stakes operators who need tamper-evident logs. Documented as known limitation.
@@ -615,7 +630,7 @@ How audit log composes with each of the other 12 foundational dimensions plus th
 - Per-revision granularity (existing history pattern). Each instance writes its own revisions to ID-keyed files (`rev-{ts}.json`); reads aggregate via `readDir`. Multi-instance-correct by construction — no shared mutable state.
 - Multi-provider fan-out is per-request stateless (parallel `Promise.allSettled`). No coordination across instances.
 - Salt for actor / sourceIp pseudonymization read from env vars per-instance — deterministic across instances by sharing the env value.
-- Retention pruning runs per-target; per-revision file granularity means concurrent pruners on the same target converge (delete idempotent on ENOENT).
+- Retention pruning: each instance trims its own events file, and another instance's file only after 7 days without an append, re-reading it first and deleting it once empty (see "Pruning across instances"). Follows from Pruning across instances.
 - Index sidecars (when shipped) follow the per-edge pattern from asset-refs — concurrent writes don't race.
 
 ### Scale (#1)
@@ -685,8 +700,14 @@ Sites without `admin.audit` config use `HistoryAuditProvider` automatically. Exi
 - **Per-API-call recording** (reads, including read requests the identity layer or a capability check refuses). Compliance-tier; deferred until SOC 2 / HIPAA demand.
 - **External sink providers** (CloudWatch, Azure Monitor, etc.). Demand-driven; in-tree on first 3 operator requests for the same provider.
 - **Index sidecar** at hard-limit scale.
-- **Audit log query CLI** (`gazetta audit query --actor=X --since=Y`). Lands with validation Cut 5 CLI rewrite.
-- **Right-to-be-forgotten scrub CLI** (`gazetta audit scrub`). Same trigger.
+- **Audit log query CLI** (`gazetta audit query --actor=X --since=Y`) and **right-to-be-forgotten scrub CLI** (`gazetta audit scrub`). Built when an operator asks: a GDPR erasure request, or 3+ requests for a command-line query. The drawer and `GET /api/v1/audit` already answer queries. Their earlier trigger, validation Cut 5, shipped without them.
+
+  Decided: maintainer, 2026-12-13 (#2017)
+
+  | Rejected | Why |
+  |---|---|
+  | File issues for both now, in Later | Tracks work no operator has asked for |
+  | Plan the scrub command now, the query command on demand | No erasure request has come in; the scrub is built when one does |
 - **CSV export.** `GET /api/audit` returns JSON; there's no export in the drawer. Left from [#200](https://github.com/gazetta-studio/gazetta-studio/issues/200).
 - **Events for role and config changes.** `configure-roles` is reserved but never recorded, and `site.config.ts` edits aren't recorded. Left from #200.
 - **A filter by target** in the drawer and `GET /api/audit`; publish events carry the target name in their metadata. Left from #200.

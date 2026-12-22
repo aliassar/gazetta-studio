@@ -92,6 +92,7 @@ Cache invalidation is fail-open per Universal Provider Requirement #5. Failed in
 - **Format**: colon-separated `{domain}:{op}:{id?}:{dim1}:{dim2}...`
 - **Compound keys**: concatenated values (not hashed) — preserves prefix-invalidation; human-readable in logs
 - **Special-char encoding**: same as sidecars (`encodeRefName` from `hash.ts`; slashes → dots)
+- **Site scope**: `forSite` prefixes keys with `site:{name}:`, the site name percent-encoded (`encodeURIComponent`), since site names are display names that may hold dots, spaces or colons (#1372)
 - **Reserved prefixes**: built-ins (`pages:`, `fragments:`, `assets:`, `dependents:`, `targets:`, `routes:`, `audit:`, `review:`, `history:`, `config:`); plugin-contributed under plugin name (`{plugin-name}:...`)
 - **Schema versioning**: automatic Gazetta-major-version prefix applied by the cache layer (consumer sees `pages:summary`; provider stores `1:pages:summary` where `1` is from `gazetta.version.major`)
 

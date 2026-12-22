@@ -13,6 +13,8 @@ import { tempDir } from './_helpers/temp.js'
 let directory: string
 let hero: Awaited<ReturnType<typeof loadTemplate>>
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+// `gazetta init` runs as a child process with a 30 s timeout; on a busy CI
+// runner it can take longer than the default 10 s hook timeout.
 beforeAll(async () => {
   const parent = tempDir('init-hero-image')
   await mkdir(parent, { recursive: true })
@@ -27,7 +29,7 @@ beforeAll(async () => {
     { env: { ...process.env, CI: 'true', PATH: `${bin}:${process.env.PATH}` }, stdio: 'pipe', timeout: 30000 },
   )
   hero = await loadTemplate(undefined, join(directory, 'site/templates'), 'hero')
-})
+}, 60_000)
 afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true })
 })

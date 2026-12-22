@@ -18,6 +18,30 @@ describe('restoreRevision', () => {
     storage = memoryStorage()
   })
 
+  it('does not record a forward rollback if an unchanged target blob is absent, also with the default built-in provider', async () => {
+    const history = createHistoryProvider({ storage })
+    const contentRoot = createContentRoot(storage)
+    const rev = await history.recordRevision({ operation: 'save', items: new Map([['keep', 'missing now']]) })
+    const hash = (await history.readRevision(rev.id)).snapshot.keep!
+    await storage.rm(`.gazetta/history/objects/${hash.slice(0, 2)}/${hash.slice(2)}`)
+
+    await expect(restoreRevision({ history, contentRoot, revisionId: rev.id })).rejects.toThrow(/ENOENT/)
+    expect(await history.listRevisions()).toEqual([rev])
+  })
+
+  it('records the bytes read during rollback, not unchecked prior hashes', async () => {
+    const history = createHistoryProvider({ storage })
+    const contentRoot = createContentRoot(storage)
+    const rev = await history.recordRevision({ operation: 'save', items: new Map([['keep', 'original']]) })
+    const hash = (await history.readRevision(rev.id)).snapshot.keep!
+    storage.seed({ [`.gazetta/history/objects/${hash.slice(0, 2)}/${hash.slice(2)}`]: 'manually corrupted' })
+
+    const restored = await restoreRevision({ history, contentRoot, revisionId: rev.id })
+    const restoredHash = (await history.readRevision(restored.id)).snapshot.keep!
+    expect(restoredHash).not.toBe(hash)
+    expect(new TextDecoder().decode(await history.readBlob(restoredHash))).toBe('manually corrupted')
+  })
+
   // recordWrite emits a baseline on the first call, so the ordering is:
   //   baseline (pre-write scan), first save, second save, ...
   // "Restore the first save" = "undo the second save".

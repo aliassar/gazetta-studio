@@ -10,7 +10,7 @@
  * content. Callers that use ContentRoot don't change when that switch happens.
  */
 
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { StorageProvider } from './types.js'
 
 export interface ContentRoot {
@@ -39,6 +39,9 @@ export interface ContentRoot {
 
 /** Build a ContentRoot from a storage provider and an optional root prefix. */
 export function createContentRoot(storage: StorageProvider, rootPath = ''): ContentRoot {
+  // The baseline scan uses '/' in snapshot keys even when join() returns Windows paths.
+  const root = rootPath.replaceAll(sep, '/')
+  const prefix = root && !root.endsWith('/') ? root + '/' : root
   return {
     storage,
     rootPath,
@@ -52,9 +55,8 @@ export function createContentRoot(storage: StorageProvider, rootPath = ''): Cont
       return rootPath ? join(rootPath, relativePath) : relativePath
     },
     relative(path) {
-      if (!rootPath) return path
-      const prefix = rootPath.endsWith('/') ? rootPath : rootPath + '/'
-      return path.startsWith(prefix) ? path.slice(prefix.length) : path
+      const key = path.replaceAll(sep, '/')
+      return key.startsWith(prefix) ? key.slice(prefix.length) : path
     },
   }
 }

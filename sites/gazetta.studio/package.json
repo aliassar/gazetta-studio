@@ -15,8 +15,8 @@
     "zod": "^4.4.3"
   },
   "dependencies": {
-    "shiki": "^4.6.0",
-    "marked": "^18.4.0",
+    "shiki": "^4.6.1",
+    "marked": "^18.4.1",
     "github-slugger": "^2.0.0"
   }
 }

@@ -24,6 +24,20 @@ describe('AuditConfigSchema (Cut 1)', () => {
     expect(r.success).toBe(true)
   })
 
+  it('defaults provider to history when admin.audit omits it (#1363)', () => {
+    const r = AuditConfigSchema.safeParse({ retention: { events: 10000 } })
+    expect(r.success).toBe(true)
+    expect(r.success && r.data.provider).toBe('history')
+    const strictOnly = AuditConfigSchema.safeParse({ strict: true })
+    expect(strictOnly.success && strictOnly.data.provider).toBe('history')
+  })
+
+  it('rejects an unknown provider with a message naming provider', () => {
+    const r = AuditConfigSchema.safeParse({ provider: 'splunk' })
+    expect(r.success).toBe(false)
+    expect(!r.success && r.error.issues[0]?.path).toEqual(['provider'])
+  })
+
   it('accepts retention.events + maxAgeMonths', () => {
     const r = AuditConfigSchema.safeParse({
       provider: 'history',

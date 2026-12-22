@@ -8,14 +8,15 @@
  * - Initial full-site scan on admin boot.
  * - Incremental rescan after save: affected item + transitive dependents
  *   (fragment edits invalidate pages via `findDependentsFromSidecars`; asset
- *   edits invalidate referencing items via `readRefsForAsset`; template edits
- *   trigger a full-site rescan since no `template-deps` reverse-dep relation
- *   exists yet).
+ *   and template edits trigger a full-site rescan, pages and fragments in
+ *   every language, since no `template-deps` reverse-dep relation exists yet).
  * - When a rescan sees a page route added, removed or changed, every page is
  *   re-checked by the validators that read routes (`readsRoutes`, such as
  *   broken-links); their cache entry includes a fingerprint of the routes, so
  *   the other validators' entries still hit.
- * - Per-item validation cache keyed by content hash (via `AdminCache`).
+ * - Per-item validation cache keyed by content hash and the hashes of the
+ *   assets the item uses (via `AdminCache`), so an asset edit invalidates the
+ *   items that use it.
  *   Same content = same issues; cache hit short-circuits the validators.
  * - Result store keyed by item path; reads return current issues.
  * - SSE subscribers fired when a scan pass completes (admin UI dot updates).
@@ -40,6 +41,8 @@
  *   via `registry.forStage('background')`.
  */
 import { createHash } from 'node:crypto'
+import { computeAssetHashes, fragmentAssetRefs } from '../asset-hashes.js'
+import { collectAssetRefs } from '../assets/scan-manifest-for-asset.js'
 import type { AdminCache } from '../cache/types.js'
 import type { ContentRoot } from '../content-root.js'
 import { findDependentsFromSidecars } from '../publish.js'
@@ -164,10 +167,11 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
   async function validateItem(
     site: Site,
     routes: string,
+    assets: AssetHashReader,
     item: SavedItem,
     manifest: PageManifest | FragmentManifest,
   ): Promise<Issue[]> {
-    const hash = hashManifestStable(manifest)
+    const hash = hashManifestStable(manifest) + (await assets.fingerprint(item, manifest))
     const validators = registry.forStage('background')
     const routeReaders = validators.filter(v => v.readsRoutes)
     const ownManifest = validators.filter(v => !v.readsRoutes)
@@ -264,21 +268,29 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
     const start = Date.now()
     const site = await loadFreshSite()
     const routes = routesFingerprint(site)
+    const pageEntries = allPageEntries(site)
+    const fragmentEntries = allFragmentEntries(site)
+    // Every asset any item uses, read in one go: a page's fragments are
+    // among the fragments listed here.
+    const assets = assetHashReader(site, contentRoot)
+    await assets.prefetch(
+      [...pageEntries.map(e => e.page), ...fragmentEntries.map(e => e.fragment)].flatMap(m => [...collectAssetRefs(m)]),
+    )
     let scanned = 0
 
     const seen = new Set<string>()
-    for (const entry of allPageEntries(site)) {
+    for (const entry of pageEntries) {
       const item = savedItemFor('page', entry.name, entry.page.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
-      await validateItem(site, routes, item, entry.page)
+      await validateItem(site, routes, assets, item, entry.page)
       scanned++
     }
-    for (const entry of allFragmentEntries(site)) {
+    for (const entry of fragmentEntries) {
       const item = savedItemFor('fragment', entry.name, entry.fragment.dir, entry.locale)
       if (seen.has(item.itemPath)) continue
       seen.add(item.itemPath)
-      await validateItem(site, routes, item, entry.fragment)
+      await validateItem(site, routes, assets, item, entry.fragment)
       scanned++
     }
 
@@ -340,12 +352,16 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
     let scanned = 0
 
     const targets = await targetsForCause(cause, site, contentRoot)
-    const done = new Set<string>()
-    for (const target of targets) {
+    const assets = assetHashReader(site, contentRoot)
+    const toCheck = targets.flatMap(target => {
       const manifest = manifestForItem(site, target)
-      if (!manifest) continue // item disappeared between save and rescan
+      return manifest ? [{ target, manifest }] : [] // item disappeared between save and rescan
+    })
+    await assets.prefetch(toCheck.flatMap(({ target, manifest }) => assets.refsOf(target, manifest)))
+    const done = new Set<string>()
+    for (const { target, manifest } of toCheck) {
       done.add(target.itemPath)
-      await validateItem(site, routes, target, manifest)
+      await validateItem(site, routes, assets, target, manifest)
       scanned++
     }
 
@@ -354,12 +370,14 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       // changed. Re-check every page; only route-reading validators miss
       // the cache. Fragments are left out: they have no rendered links.
       const live = new Set<string>()
-      for (const entry of allPageEntries(site)) {
+      const pageEntries = allPageEntries(site)
+      await assets.prefetch(pageEntries.flatMap(e => [...collectAssetRefs(e.page)]))
+      for (const entry of pageEntries) {
         const item = savedItemFor('page', entry.name, entry.page.dir, entry.locale)
         live.add(item.itemPath)
         if (done.has(item.itemPath)) continue
         done.add(item.itemPath)
-        await validateItem(site, routes, item, entry.page)
+        await validateItem(site, routes, assets, item, entry.page)
         scanned++
       }
       for (const path of [...issuesByItem.keys()]) {
@@ -443,6 +461,50 @@ function cacheKey(item: SavedItem, contentHash: string): string {
   return `validation:${item.kind}:${encodePath(item.itemPath)}:${contentHash}`
 }
 
+/** Reads asset manifest hashes for one scan pass; see {@link assetHashReader}. */
+interface AssetHashReader {
+  /** The assets an item's issues can depend on. */
+  refsOf(item: SavedItem, manifest: PageManifest | FragmentManifest): string[]
+  /** Read the hashes of `names` not read yet in this pass. */
+  prefetch(names: Iterable<string>): Promise<void>
+  /** Cache-key suffix from the hashes of the item's assets; empty when it uses none. */
+  fingerprint(item: SavedItem, manifest: PageManifest | FragmentManifest): Promise<string>
+}
+
+/**
+ * Asset hashes for the cache key (#1989), the same hashes publish uses
+ * (`asset-hashes.ts`). A page depends on its own assets and every fragment's,
+ * since any fragment may render into it; a fragment on its own. Each asset's
+ * manifests are read at most once per pass, and a missing asset keys as
+ * missing, so creating it invalidates the items that reference it.
+ */
+function assetHashReader(site: Site, contentRoot: ContentRoot): AssetHashReader {
+  const hashes = new Map<string, string | null>()
+  let fragmentRefs: Set<string> | undefined
+  function refsOf(item: SavedItem, manifest: PageManifest | FragmentManifest): string[] {
+    const refs = collectAssetRefs(manifest)
+    if (item.kind === 'page') {
+      fragmentRefs ??= fragmentAssetRefs(site)
+      for (const name of fragmentRefs) refs.add(name)
+    }
+    return [...refs].sort()
+  }
+  async function prefetch(names: Iterable<string>): Promise<void> {
+    const missing = [...new Set(names)].filter(name => !hashes.has(name))
+    if (missing.length === 0) return
+    const read = await computeAssetHashes(contentRoot, missing)
+    for (const name of missing) hashes.set(name, read.get(name) ?? null)
+  }
+  async function fingerprint(item: SavedItem, manifest: PageManifest | FragmentManifest): Promise<string> {
+    const refs = refsOf(item, manifest)
+    if (refs.length === 0) return ''
+    await prefetch(refs)
+    const parts = refs.map(name => `${name}=${hashes.get(name) ?? '-'}`)
+    return `:assets:${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)}`
+  }
+  return { refsOf, prefetch, fingerprint }
+}
+
 /**
  * Fingerprint of every page route, language versions included. Changes when a
  * page is created, deleted, renamed or given another route.
@@ -485,12 +547,16 @@ async function targetsForCause(
 
   if (cause.kind === 'asset') {
     // readRefsForAsset would re-introduce a coupling we don't want here;
-    // for v1, treat asset edits as full-site rescan. The cost is low at
-    // envelope (5K pages x ~10ms validate per item = 50s worst case;
-    // typical scans are <1s thanks to cache hits).
+    // for v1, treat asset edits as full-site rescan: every page and every
+    // fragment, in every language, since fragments use assets too (#1989).
+    // The cost is low at envelope (5K pages x ~10ms validate per item = 50s
+    // worst case; typical scans are <1s thanks to cache hits).
     const out: SavedItem[] = []
     for (const entry of allPageEntries(site)) {
       out.push(savedItemFor('page', entry.name, entry.page.dir, entry.locale))
+    }
+    for (const entry of allFragmentEntries(site)) {
+      out.push(savedItemFor('fragment', entry.name, entry.fragment.dir, entry.locale))
     }
     return out
   }

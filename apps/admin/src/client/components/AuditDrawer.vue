@@ -43,6 +43,7 @@ import type {
   AuditQueryFilter,
   AuditScopeKind,
 } from '../api/client.js'
+import { AuditActionSchema, AuditOutcomeSchema } from 'gazetta/admin-api/schemas'
 import { useAuditApi } from '../composables/api.js'
 
 const props = defineProps<{ visible: boolean }>()
@@ -61,20 +62,25 @@ const filterOutcome = ref<AuditOutcome | null>(null)
 const filterScopeKind = ref<AuditScopeKind | null>(null)
 const filterActor = ref('')
 
-const ACTION_OPTIONS: { value: AuditAction; label: string }[] = [
-  { value: 'save', label: 'Save' },
-  { value: 'publish', label: 'Publish' },
-  { value: 'delete', label: 'Delete' },
-  { value: 'restore', label: 'Restore' },
-  { value: 'configure-roles', label: 'Configure roles' },
-  { value: 'sign-in', label: 'Sign-in refused' },
-]
-const OUTCOME_OPTIONS: { value: AuditOutcome; label: string }[] = [
-  { value: 'success', label: 'Success' },
-  { value: 'forbidden', label: 'Forbidden' },
-  { value: 'validation-failed', label: 'Validation failed' },
-  { value: 'unauthenticated', label: 'Unauthenticated' },
-]
+// Options come from the server's closed lists, so a new action or
+// outcome shows in the filters without a drawer change. Values without
+// a label here are shown capitalised, dashes as spaces.
+const ACTION_LABELS: Partial<Record<AuditAction, string>> = {
+  'sign-in': 'Sign-in refused',
+  'ai-suggest-alt': 'AI alt-text suggestion',
+}
+function humanize(value: string): string {
+  const words = value.replace(/-/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+const ACTION_OPTIONS: { value: AuditAction; label: string }[] = AuditActionSchema.options.map(value => ({
+  value,
+  label: ACTION_LABELS[value] ?? humanize(value),
+}))
+const OUTCOME_OPTIONS: { value: AuditOutcome; label: string }[] = AuditOutcomeSchema.options.map(value => ({
+  value,
+  label: humanize(value),
+}))
 const SCOPE_KIND_OPTIONS: { value: AuditScopeKind; label: string }[] = [
   { value: 'page', label: 'Page' },
   { value: 'fragment', label: 'Fragment' },
@@ -220,8 +226,8 @@ function scopeLabel(event: AuditEvent): string {
       </p>
       <p class="hint">
         Configured providers: <strong>{{ sinksWithoutLinks.map(s => s.name).join(', ') }}</strong>.
-        Configure <code>history</code> as a peer provider in
-        <code>site.config.ts</code>'s <code>admin.audit.providers</code> for in-admin browsing.
+        Configure the <code>history</code> provider in
+        <code>site.config.ts</code>'s <code>admin.audit</code> for in-admin browsing.
       </p>
     </div>
 
