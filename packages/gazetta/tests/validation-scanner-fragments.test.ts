@@ -103,4 +103,61 @@ describe('rescan after a fragment change', () => {
     expect(t.scanner.issuesFor('pages/home/page.json').map(i => i.message)).toEqual(['Hello'])
     expect(t.scanner.issuesFor('pages/about/page.json').map(i => i.message)).toEqual(['Hello'])
   })
+
+  it('re-checks when the loader hands back the same site object with a changed fragment', async () => {
+    const site = siteFrom(pages, {
+      header: { template: 'header', content: { title: 'Welcome' } },
+      layout: { template: 'layout', components: ['@header'] },
+    })
+    const storage = memoryStorage()
+    const scanner = createValidationScanner({
+      storage,
+      contentRoot: createContentRoot(storage),
+      registry: createValidatorRegistry([headerTitle]),
+      cache: createMemoryCache(),
+      loadSiteImpl: async () => site,
+    })
+    await scanner.scanAll()
+    expect(scanner.issuesFor('pages/home/page.json').map(i => i.message)).toEqual(['Welcome'])
+
+    site.fragments.set('header', { template: 'header', content: { title: 'Hello' }, dir: 'fragments/header' })
+    await scanner.rescan({ kind: 'full' })
+
+    expect(scanner.issuesFor('pages/home/page.json').map(i => i.message)).toEqual(['Hello'])
+  })
+
+  it('re-checks a translated page when the default-language fragment changes', async () => {
+    let header: FragmentManifest = { template: 'header', content: { title: 'Welcome' } }
+    const homeFr: PageManifest = { template: 'page', components: ['@header'] }
+    const load = (): Site => {
+      const site = siteFrom({ home: pages.home }, { header })
+      site.manifest = { ...site.manifest, locales: { default: 'en', supported: ['en', 'fr'] } } as Site['manifest']
+      site.pageLocales.set('home', {
+        default: { ...pages.home, dir: 'pages/home' },
+        locales: new Map([['fr', { ...homeFr, dir: 'pages/home' }]]),
+      })
+      // `header` has a French version, so the French page renders it; reference
+      // validators still read the default manifest.
+      site.fragmentLocales.set('header', {
+        default: { ...header, dir: 'fragments/header' },
+        locales: new Map([['fr', { template: 'header', content: { title: 'Bienvenue' }, dir: 'fragments/header' }]]),
+      })
+      return site
+    }
+    const storage = memoryStorage()
+    const scanner = createValidationScanner({
+      storage,
+      contentRoot: createContentRoot(storage),
+      registry: createValidatorRegistry([headerTitle]),
+      cache: createMemoryCache(),
+      loadSiteImpl: async () => load(),
+    })
+    await scanner.scanAll()
+    expect(scanner.issuesFor('pages/home/page.fr.json').map(i => i.message)).toEqual(['Welcome'])
+
+    header = { template: 'header', content: { title: 'Hello' } }
+    await scanner.rescan({ kind: 'full' })
+
+    expect(scanner.issuesFor('pages/home/page.fr.json').map(i => i.message)).toEqual(['Hello'])
+  })
 })
