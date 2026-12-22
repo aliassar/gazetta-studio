@@ -13,6 +13,7 @@ import { createValidatorRegistry } from '../src/validation/registry.js'
 import { createValidationScanner } from '../src/validation/scanner.js'
 import type { Validator } from '../src/validation/types.js'
 import { referencedFragmentExists } from '../src/validation/validators/referenced-fragment-exists.js'
+import { unusedFragment } from '../src/validation/validators/unused-fragment.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
 
 type Fragments = Record<string, FragmentManifest>
@@ -159,5 +160,44 @@ describe('rescan after a fragment change', () => {
     await scanner.rescan({ kind: 'full' })
 
     expect(scanner.issuesFor('pages/home/page.fr.json').map(i => i.message)).toEqual(['Hello'])
+  })
+})
+
+describe('unused-fragment follows references elsewhere in the site', () => {
+  const layoutIssues = (t: ReturnType<typeof setup>) =>
+    t.scanner.issuesFor('fragments/layout/fragment.json').map(i => i.validator)
+
+  it('after a full rescan', async () => {
+    const site: Record<string, PageManifest> = { ...pages }
+    const t = setup(site, [unusedFragment])
+    await t.scanner.scanAll()
+    expect(layoutIssues(t)).toEqual([])
+
+    site.about = { template: 'page', components: [] }
+    await t.scanner.rescan({ kind: 'full' })
+    expect(layoutIssues(t)).toEqual(['unused-fragment'])
+
+    site.about = pages.about
+    await t.scanner.rescan({ kind: 'full' })
+    expect(layoutIssues(t)).toEqual([])
+  })
+
+  it('after saving the page that held the only reference', async () => {
+    const site: Record<string, PageManifest> = { ...pages }
+    const t = setup(site, [unusedFragment])
+    await t.scanner.scanAll()
+    const save = () =>
+      t.scanner.rescan({
+        kind: 'manifest',
+        item: { kind: 'page', name: 'about', itemPath: 'pages/about/page.json' },
+      })
+
+    site.about = { template: 'page', components: [] }
+    await save()
+    expect(layoutIssues(t)).toEqual(['unused-fragment'])
+
+    site.about = pages.about
+    await save()
+    expect(layoutIssues(t)).toEqual([])
   })
 })

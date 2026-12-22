@@ -14,6 +14,9 @@
  *   re-checked by the validators that read routes (`readsRoutes`, such as
  *   broken-links); their cache entry includes a fingerprint of the routes, so
  *   the other validators' entries still hit.
+ * - When a rescan sees a fragment gain its first reference or lose its last
+ *   one, that fragment is re-checked, so its `unused-fragment` hint follows;
+ *   its cache entry includes whether it is referenced.
  * - Per-item validation cache keyed by content hash and the hashes of the
  *   assets and fragments the item uses (via `AdminCache`), so an asset or
  *   fragment edit, delete or restore invalidates the items that use it.
@@ -55,6 +58,7 @@ import { flattenStaticPageDeps } from '../static-page-deps.js'
 import type { FragmentManifest, PageManifest, StorageProvider } from '../types.js'
 import type { ValidatorRegistry } from './registry.js'
 import type { Issue, RenderedOutputAccess, SavedItem, Validator } from './types.js'
+import { collectReferencedFragments } from './validators/unused-fragment.js'
 
 /**
  * Source of an incremental rescan. Drives which dependents the scanner
@@ -164,6 +168,11 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
   // Routes fingerprint of the site the last scan pass saw; a rescan that
   // sees a different one re-checks every page with route-reading validators.
   let lastRoutes: string | undefined
+
+  // Fragments that default-language pages and fragments referenced in the last
+  // scan pass. A rescan re-checks a fragment that gained its first reference or
+  // lost its last one.
+  let lastReferenced: ReadonlySet<string> | undefined
 
   // `routes` is the pass's `routesFingerprint(site)`: computed once per pass,
   // since doing it per item makes a pass quadratic in the number of pages.
@@ -305,6 +314,7 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
       if (!seen.has(path)) issuesByItem.delete(path)
     }
     lastRoutes = routes
+    lastReferenced = fragments.referenced
 
     return { site, durationMs: Date.now() - start, scanned }
   }
@@ -391,6 +401,20 @@ export function createValidationScanner(opts: CreateScannerOptions): ValidationS
         if (isPageManifestPath(path) && !live.has(path)) issuesByItem.delete(path)
       }
       lastRoutes = routes
+    }
+
+    if (lastReferenced) {
+      for (const name of site.fragments.keys()) {
+        if (fragments.referenced.has(name) === lastReferenced.has(name)) continue
+        for (const item of languageVersions(site, 'fragment', name)) {
+          const manifest = manifestForItem(site, item)
+          if (!manifest || done.has(item.itemPath)) continue
+          done.add(item.itemPath)
+          await validateItem(site, routes, assets, fragments, item, manifest)
+          scanned++
+        }
+      }
+      lastReferenced = fragments.referenced
     }
 
     emit({ durationMs: Date.now() - start, scanned, totalIssues: totalIssues(), cause })
@@ -514,7 +538,12 @@ function assetHashReader(site: Site, contentRoot: ContentRoot): AssetHashReader 
 
 /** Reads fragment manifest hashes for one scan pass; see {@link fragmentHashReader}. */
 interface FragmentHashReader {
-  /** Cache-key suffix from the hashes of the fragments the item uses; empty when it uses none. */
+  /** Every fragment some default-language page or fragment references, as `unused-fragment` counts them. */
+  referenced: ReadonlySet<string>
+  /**
+   * Cache-key suffix from the hashes of the fragments the item uses, and for a
+   * fragment whether anything references it; empty for a page that uses none.
+   */
   fingerprint(item: SavedItem, manifest: PageManifest | FragmentManifest): string
 }
 
@@ -526,11 +555,13 @@ interface FragmentHashReader {
  * fragments either walk reaches: rendering reads its own language, while
  * reference validators read the default manifests. A missing fragment keys
  * as missing, so deleting, restoring or editing a fragment invalidates the
- * items that use it. Built once per scan pass, like {@link assetHashReader},
+ * items that use it. A fragment also keys on whether it is referenced, which
+ * `unused-fragment` reports. Built once per scan pass, like {@link assetHashReader},
  * so each fragment is hashed at most once per language per pass.
  */
 function fragmentHashReader(site: Site): FragmentHashReader {
   const resolvedLocales = resolveSiteLocales(site.manifest) ?? undefined
+  const referenced = collectReferencedFragments(site)
   const byLocale = new Map<string, Map<string, string>>()
   function hashOf(name: string, locale: string | undefined): string {
     let byName = byLocale.get(locale ?? '')
@@ -552,13 +583,14 @@ function fragmentHashReader(site: Site): FragmentHashReader {
     if (locale) {
       for (const name of flattenStaticPageDeps(site, manifest, { locale, resolvedLocales }).fragments) names.add(name)
     }
-    if (names.size === 0) return ''
+    const usage = item.kind === 'fragment' ? (referenced.has(item.name) ? ':used' : ':unused') : ''
+    if (names.size === 0) return usage
     const parts = [...names]
       .sort()
       .map(name => `${name}=${hashOf(name, undefined)}${locale ? `/${hashOf(name, locale)}` : ''}`)
-    return `:fragments:${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)}`
+    return `${usage}:fragments:${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)}`
   }
-  return { fingerprint }
+  return { referenced, fingerprint }
 }
 
 /**
