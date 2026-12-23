@@ -42,6 +42,13 @@ const activeTarget = useActiveTargetStore()
  */
 const altText = ref<Map<string, string>>(new Map())
 const altDecorative = ref<Map<string, boolean>>(new Map())
+/**
+ * The alt each row last saved. No entry until a save succeeds: the asset
+ * may already have an alt the row doesn't show, kept from the file it replaced.
+ */
+const altSaved = new Map<string, string | null>()
+/** The latest alt each row is still saving. */
+const altSaving = new Map<string, { alt: string | null }>()
 
 function altValueFor(id: string): string {
   return altText.value.get(id) ?? ''
@@ -162,7 +169,9 @@ watch(
  * text input. Three-state semantics:
  *   - decorative checkbox checked → alt: '' (regardless of input value)
  *   - input non-empty             → alt: value (after trim)
- *   - input empty + not decorative → alt: null (still unset)
+ *   - input empty + not decorative → alt: null, clearing what the row saved
+ *
+ * Leaving the field as it was sends nothing.
  *
  * On error the inline state retains the user's input so they can retry;
  * we surface the failure via a console warning for now (toast surface
@@ -173,29 +182,37 @@ async function onAltBlur(event: Event, id: string, assetName: string): Promise<v
   const raw = input.value.trim()
   altText.value.set(id, raw)
   if (altDecorativeFor(id)) return // decorative wins; the blur is a no-op
-  await commitAlt(assetName, raw === '' ? null : raw)
+  const alt = raw === '' ? null : raw
+  const saving = altSaving.get(id)
+  if (alt === (saving ? saving.alt : (altSaved.get(id) ?? null))) return
+  await commitAlt(id, assetName, alt)
 }
 
 async function onDecorativeChange(event: Event, id: string, assetName: string): Promise<void> {
   const checked = (event.target as HTMLInputElement).checked
   altDecorative.value.set(id, checked)
   if (checked) {
-    await commitAlt(assetName, '')
+    await commitAlt(id, assetName, '')
   } else {
     // Toggling off reverts to whatever the input currently holds. If
     // empty, alt becomes null (unset); if filled, becomes the text.
     const text = altValueFor(id)
-    await commitAlt(assetName, text === '' ? null : text)
+    await commitAlt(id, assetName, text === '' ? null : text)
   }
 }
 
-async function commitAlt(assetName: string, alt: string | null): Promise<void> {
+async function commitAlt(id: string, assetName: string, alt: string | null): Promise<void> {
+  const request = { alt }
+  altSaving.set(id, request)
   try {
     await updateAssetMetadata(assetName, { alt })
+    altSaved.set(id, alt)
     await list.refresh()
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(`Failed to update alt for ${assetName}:`, err)
+  } finally {
+    if (altSaving.get(id) === request) altSaving.delete(id)
   }
 }
 
@@ -267,7 +284,7 @@ async function autoSuggestAlt(id: string, assetName: string): Promise<void> {
   // page loads see the suggestion as the asset's alt.
   altText.value.set(id, result.text)
   aiSuggested.value.set(id, true)
-  await commitAlt(assetName, result.text)
+  await commitAlt(id, assetName, result.text)
 }
 
 /**

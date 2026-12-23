@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AssetUploadZone from '../src/client/components/AssetUploadZone.vue'
@@ -321,6 +321,88 @@ describe('AssetUploadZone', () => {
 
       const altWrap = wrapper.find(`[data-testid="upload-${id}-alt"]`)
       expect(altWrap.exists()).toBe(false)
+    })
+  })
+
+  describe('leaving the alt field (#2061)', () => {
+    /** Uploads over `hero`, and records the alt of every PATCH the row sends. */
+    async function uploadRow(patchStatus: () => number = () => 200) {
+      const sent: unknown[] = []
+      vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+        if (init?.method !== 'PATCH') return new Response('[]', { status: 200 })
+        sent.push(JSON.parse(String(init.body)).alt)
+        return new Response(JSON.stringify({ manifest: {} }), { status: patchStatus() })
+      })
+      const list = useAssetsListStore()
+      list.assets = [{ ...existingAsset('hero'), alt: 'Sunset over the bay' }]
+      const uploads = useAssetsUploadStore()
+      uploads.configure({
+        uploadAsset: vi.fn(async () => ({ manifest: {} as never, bytesPath: 'assets/x' })),
+      })
+      const wrapper = mount(AssetUploadZone)
+      const id = uploads.enqueue(fakeFile('hero.jpg'), 'hero', null)
+      await flushPromises()
+      const input = wrapper.find<HTMLInputElement>(`[data-testid="upload-${id}-alt-input"]`)
+      const decorative = wrapper.find<HTMLInputElement>(`[data-testid="upload-${id}-alt-decorative"]`)
+      const leave = async (value?: string) => {
+        await input.trigger('focus')
+        if (value !== undefined) await input.setValue(value)
+        await input.trigger('blur')
+        await flushPromises()
+      }
+      return { sent, input, leave, decorative }
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    })
+
+    it('sends nothing when the empty field is left empty, so the replaced asset keeps its alt', async () => {
+      const { sent, leave } = await uploadRow()
+      await leave()
+      expect(sent).toEqual([])
+    })
+
+    it('sends typed text once, and null when that text is cleared', async () => {
+      const { sent, leave } = await uploadRow()
+      await leave('A cat')
+      await leave()
+      expect(sent).toEqual(['A cat'])
+      await leave('')
+      expect(sent).toEqual(['A cat', null])
+    })
+
+    it('sends the text again on the next blur when saving it failed', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let status = 500
+      const { sent, leave } = await uploadRow(() => status)
+      await leave('A cat')
+      status = 200
+      await leave()
+      expect(sent).toEqual(['A cat', 'A cat'])
+    })
+
+    it('sends nothing for a cleared field when two overlapping saves both failed', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { sent, input, leave } = await uploadRow(() => 500)
+      // Two edits without waiting for the first save.
+      for (const text of ['A cat', 'A black cat']) {
+        await input.setValue(text)
+        await input.trigger('blur')
+      }
+      await flushPromises()
+      await leave('')
+      expect(sent).toEqual(['A cat', 'A black cat'])
+    })
+
+    it('still sends an empty alt for Decorative, and null when it is unticked', async () => {
+      const { sent, decorative } = await uploadRow()
+      await decorative.setValue(true)
+      await flushPromises()
+      await decorative.setValue(false)
+      await flushPromises()
+      expect(sent).toEqual(['', null])
     })
   })
 
