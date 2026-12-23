@@ -900,7 +900,7 @@ When uploading a locale-bytes override, enforce:
 - **Animated flag must match default.** Static JPEG default + animated GIF override → rejected. Templates render animated and static differently; mixing within one asset breaks the contract. Authors wanting different animation per locale use separate assets.
 - **Replacing the default checks its versions too.** Replace (M3) refuses a new default file whose animation differs from the asset's language or theme versions, with the same `ASSET_ANIMATION_MISMATCH` error, and writes nothing; the author removes the mismatching versions first, or uses a separate asset (#2068).
 
-  Decided: maintainer, 2026-12-23 (#PRNUM)
+  Decided: maintainer, 2026-12-23 (#2075)
 
   | Rejected | Why |
   |---|---|
