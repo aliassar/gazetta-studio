@@ -13,6 +13,9 @@ export interface ToastAction {
   handler: () => void | Promise<void>
 }
 
+/** What `fetch` rejects with when it can't reach the server: Chromium, Firefox, Safari. */
+const FETCH_FAILED = /^(Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed)$/
+
 export const useToastStore = defineStore('toast', () => {
   const current = ref<{
     message: string
@@ -68,7 +71,7 @@ export const useToastStore = defineStore('toast', () => {
     const message = err instanceof Error ? err.message : fallback
     const friendly = message
       .replace(/^Request failed: (\d+)$/, 'Server error ($1)')
-      .replace(/^Failed to fetch$/, 'Cannot connect to server')
+      .replace(FETCH_FAILED, 'Cannot connect to server')
     show(friendly, { type: 'error' })
   }
 

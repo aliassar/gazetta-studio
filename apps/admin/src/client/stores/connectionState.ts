@@ -57,6 +57,8 @@ const DEGRADED_TO_OFFLINE_THRESHOLD = 3
 const DEGRADED_HEARTBEAT_MS = 5_000
 /** Heartbeat cadence in offline mode (ms). Longer to back off. */
 const OFFLINE_HEARTBEAT_MS = 30_000
+/** How long a heartbeat waits for an answer before it counts as failed (ms). */
+const HEARTBEAT_TIMEOUT_MS = 5_000
 
 /**
  * Health endpoint path. Derived from the admin API base so it tracks
@@ -79,7 +81,11 @@ async function defaultHeartbeat(): Promise<boolean> {
     // No auth headers — heartbeat must work even when auth is
     // broken (token expired, etc.) so the user sees "online" rather
     // than misleading "offline."
-    const res = await fetch(HEALTH_PATH, { method: 'GET', cache: 'no-store' })
+    const res = await fetch(HEALTH_PATH, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
+    })
     return res.ok
   } catch {
     return false
@@ -144,12 +150,18 @@ export const useConnectionState = defineStore('connectionState', () => {
     }, delayMs)
   }
 
+  // `probeNow` can start a heartbeat while another still waits for its
+  // answer; only the newest one may change the state.
+  let latestTick = 0
+
   /**
    * One heartbeat attempt. Public so tests can drive the scheduler
    * synchronously without touching real timers.
    */
   async function tick(): Promise<void> {
+    const thisTick = ++latestTick
     const ok = await heartbeat()
+    if (thisTick !== latestTick) return
     if (ok) {
       handleHeartbeatSuccess()
     } else {

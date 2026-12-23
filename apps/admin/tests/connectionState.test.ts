@@ -37,6 +37,39 @@ describe('default heartbeat health path (#1388)', () => {
   })
 })
 
+describe('default heartbeat timeout (#2071)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    onlineManager.setOnline(true)
+  })
+
+  it('a check that never gets an answer counts as a failure after its timeout', async () => {
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal)
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(10))
+    // A server that accepts the connection and never answers.
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit = {}) =>
+        new Promise((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+        }),
+    )
+    setActivePinia(createPinia())
+    configureConnectionState({ manualMode: true })
+    const store = useConnectionState()
+
+    await store.tick()
+    expect(store.consecutiveFailures).toBe(1)
+    expect(store.status).toBe('degraded')
+    expect(timeout).toHaveBeenCalledWith(5_000)
+
+    await store.tick()
+    await store.tick()
+    expect(store.status).toBe('offline')
+  })
+})
+
 describe('useConnectionState — 5-state model', () => {
   let heartbeatResult: boolean
 
@@ -177,5 +210,24 @@ describe('useConnectionState — 5-state model', () => {
     const store2 = useConnectionState()
     await store2.probeNow()
     expect(heartbeat).toHaveBeenCalledOnce()
+  })
+
+  it('an older check that fails after a newer one succeeded changes nothing', async () => {
+    const answers: ((ok: boolean) => void)[] = []
+    setActivePinia(createPinia())
+    configureConnectionState({ manualMode: true, heartbeatFn: () => new Promise(resolve => answers.push(resolve)) })
+    const store = useConnectionState()
+    store.reportFailure()
+
+    const stuck = store.tick()
+    const retry = store.probeNow()
+    answers[1](true)
+    await retry
+    expect(store.status).toBe('online')
+
+    answers[0](false)
+    await stuck
+    expect(store.status).toBe('online')
+    expect(store.consecutiveFailures).toBe(0)
   })
 })
