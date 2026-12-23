@@ -898,6 +898,14 @@ When uploading a locale-bytes override, enforce:
 
 - **Kind must match default.** Image default + video override → rejected. Asset `kind` is a single identity; locale variants are bytes-of-that-kind.
 - **Animated flag must match default.** Static JPEG default + animated GIF override → rejected. Templates render animated and static differently; mixing within one asset breaks the contract. Authors wanting different animation per locale use separate assets.
+- **Replacing the default checks its versions too.** Replace (M3) refuses a new default file whose animation differs from the asset's language or theme versions, with the same `ASSET_ANIMATION_MISMATCH` error, and writes nothing; the author removes the mismatching versions first, or uses a separate asset (#2068).
+
+  Decided: maintainer, 2026-12-23 (#PRNUM)
+
+  | Rejected | Why |
+  |---|---|
+  | Show the mismatching versions and offer to remove them with the replace | One step for the author, but it deletes their language files |
+  | Allow the replace and say in the result which versions no longer match | The asset ends up mixing animated and still files until someone fixes it |
 - **Dimensions may differ but warn.** Default 1920×1080 + override 1600×900 → warning shown with allow/cancel. Some authors intentionally swap aspect ratio per locale; blocking would be paternalistic.
 - **MIME may differ within the kind.** Image/jpeg default + image/webp override → allowed; each locale's variants are generated in its own format.
 - **Default bytes cannot be removed independently.** Deleting the default is deleting the asset; locale overrides can be removed individually and fall back to default.
