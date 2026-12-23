@@ -277,6 +277,8 @@ $ gazetta archive purge old-landing
 
 The 301-redirect mechanism requires a **worker-served** target (`type: 'esi'` or `type: 'dynamic'`, or `type: 'static'` with a Cloudflare Worker / `gazetta serve`). Plain-static targets (Cloudflare Pages without a worker, GitHub Pages, S3 static-website) can't emit 301/410 by themselves.
 
+`gazetta dev` answers both itself, whatever the target's type, so you can try a redirect before you publish it.
+
 For Cloudflare Pages and Netlify static deployments, opt into the `_redirects` host-glue file:
 
 ```ts
