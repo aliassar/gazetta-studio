@@ -6,6 +6,8 @@
  * (alt, focal point, tags, title, uploadedAt, ...) is kept, language and
  * theme versions are left alone, and no page or fragment manifest
  * changes: references name the asset, so they resolve to the new bytes.
+ * Because the versions stay, a file whose animation differs from theirs
+ * is refused: one asset can't mix animated and still images.
  * Different from `replace.ts`, which points every reference at another
  * asset and deletes this one.
  *
@@ -20,12 +22,13 @@ import type { ContentRoot } from '../content-root.js'
 import { createContentRoot } from '../content-root.js'
 import type { HistoryProvider } from '../history.js'
 import { ensureHistoryBaseline, recordWrite, type WrittenItem } from '../history-recorder.js'
+import { selectorSuffix } from '../schema/dimensions.js'
 import type { AssetManifest } from '../schema/types.js'
 import { allFragmentEntries, allPageEntries, loadSite, type Site } from '../site-loader.js'
 import type { SiteManifest, StorageProvider } from '../types.js'
 import type { UploadAnalyzer } from './analyze.js'
-import { assetStoragePaths } from './asset-paths.js'
-import { AssetKindMismatchError, AssetStorageError } from './errors.js'
+import { assetStoragePaths, enumerateOverrideSlices } from './asset-paths.js'
+import { AssetKindMismatchError, AssetStorageError, AssetVersionsAnimationMismatchError } from './errors.js'
 import { checkKindCompat } from './kind-compat.js'
 import { manifestPath, readManifest, writeManifest } from './manifest.js'
 import type { UploadPreprocessor } from './preprocess.js'
@@ -66,7 +69,9 @@ export interface ReplaceAssetBytesResult {
 
 /**
  * Throws `AssetManifestNotFoundError` (404) when the asset doesn't exist,
- * `AssetKindMismatchError` (409) when the file is another kind, the
+ * `AssetKindMismatchError` (409) when the file is another kind,
+ * `AssetVersionsAnimationMismatchError` (400) when a language or theme
+ * version is animated and the file isn't, or the other way round, the
  * upload-validation errors (400), and `AssetStorageError` (500).
  */
 export async function replaceAssetBytes(input: ReplaceAssetBytesInput): Promise<ReplaceAssetBytesResult> {
@@ -86,6 +91,7 @@ export async function replaceAssetBytes(input: ReplaceAssetBytesInput): Promise<
   if (!compat.compatible) {
     throw new AssetKindMismatchError(compat.oldKind, compat.oldMimeCategory, compat.newKind, compat.newMimeCategory)
   }
+  await assertVersionsMatchAnimation(input.storage, input.assetsRoot, existing, updated.animated === true)
 
   // Counted before any write: references don't change, and a site that
   // fails to load must not fail a replace that already happened.
@@ -148,6 +154,24 @@ export async function replaceAssetBytes(input: ReplaceAssetBytesInput): Promise<
   await rollback(input.storage, oldPaths)
 
   return { manifest: updated, bytesPath: `${root}/${processed.primary.path}`, perUseAltCount }
+}
+
+/**
+ * Versions without their own bytes (alt text only) show the default's
+ * file, so they can't differ from it.
+ */
+async function assertVersionsMatchAnimation(
+  storage: StorageProvider,
+  assetsRoot: string,
+  existing: AssetManifest,
+  uploadAnimated: boolean,
+): Promise<void> {
+  const slices = await enumerateOverrideSlices(storage, assetsRoot, existing)
+  const differing = slices
+    .filter(s => s.bytes !== null && (s.animated === true) !== uploadAnimated)
+    .map(s => selectorSuffix(s.selector).slice(1))
+    .sort()
+  if (differing.length > 0) throw new AssetVersionsAnimationMismatchError(existing.name, differing, uploadAnimated)
 }
 
 /**

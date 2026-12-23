@@ -109,7 +109,7 @@ function onChange(event: Event): void {
       Replacing {{ assetName }}…
     </p>
     <p v-else-if="state.kind === 'failed'" class="asset-replace-error" role="alert" data-testid="replace-error">
-      Couldn't replace {{ assetName }}: {{ state.reason }}. Nothing changed.
+      Couldn't replace {{ assetName }}: {{ state.reason.replace(/\.$/, '') }}. Nothing changed.
     </p>
 
     <div v-if="done" class="asset-replace-note" role="status" data-testid="replace-note">

@@ -21,7 +21,6 @@ import { ingestAsset } from '../src/assets/ingest.js'
 import { ingestLocaleBytes } from '../src/assets/ingest-locale.js'
 import { readManifest } from '../src/assets/manifest.js'
 import { removeOverride } from '../src/assets/remove-override.js'
-import { replaceAssetBytes } from '../src/assets/replace-bytes.js'
 import { resolveAssetRefs } from '../src/assets/resolve.js'
 import { AssetAnimationMismatchError, AssetManifestNotFoundError } from '../src/assets/errors.js'
 import { buildSelector } from '../src/schema/dimensions.js'
@@ -572,14 +571,16 @@ describe('animated language versions', () => {
     const animated = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
     expect(animated.manifest.animated).toBe(true)
     expect(animated.manifest.poster).toBeTruthy()
-    // Once the default itself is a still, the French version has to become one too.
-    await replaceAssetBytes({
-      storage,
-      assetsRoot: 'assets',
-      siteDir: '',
-      assetName: 'hero',
-      bytes: streamOf(new Uint8Array(await jpeg())),
-    })
+    // Replace refuses this mix now; assets from before that check can still have it.
+    const defaultPath = join(testDir, 'assets/hero.asset.json')
+    const {
+      animated: _a,
+      frames: _f,
+      duration: _d,
+      poster: _p,
+      ...still
+    } = await readManifest(storage, 'assets', 'hero')
+    await writeFile(defaultPath, JSON.stringify(still))
     await uploadFr(new Uint8Array(await png(24, 24)))
 
     const written = JSON.parse(await readFile(frPath(), 'utf-8'))

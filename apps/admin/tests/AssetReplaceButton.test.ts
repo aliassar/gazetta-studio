@@ -64,6 +64,12 @@ describe('AssetReplaceButton states', () => {
       'replace-error',
       "Couldn't replace hero: disk full. Nothing changed.",
     ],
+    [
+      'failed with a reason that ends in a full stop',
+      { kind: 'failed', reason: 'Remove those versions first.' },
+      'replace-error',
+      "Couldn't replace hero: Remove those versions first. Nothing changed.",
+    ],
     ['done', done(0), 'replace-note', 'Check the alt text and focal point still fit the new image.'],
   ])('%s shows its message', (_label, state, testid, text) => {
     const wrapper = render(state)

@@ -261,6 +261,11 @@ JPEG with a PNG is fine), but choosing an audio file for an image is
 refused ("This file is audio; hero is an image. Choose an image.") and
 nothing changes.
 
+If the asset has language or theme versions with their own file, the
+new file has to match them: an animated image is refused when a version
+is a still image, and the other way round. Remove those versions first,
+or upload the new file as a separate asset.
+
 When it's done, the pane shows the new image with its alt text and
 focal point, and asks you to check they still fit: **Edit alt**,
 **Edit focal point**, and **Suggest** when AI alt text is set up. If

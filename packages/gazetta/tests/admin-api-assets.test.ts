@@ -706,6 +706,29 @@ describe('POST /api/assets/:name/replace-file', () => {
     expect(after.hash).toBe(before.hash)
   })
 
+  it('400s ASSET_ANIMATION_MISMATCH for an animated file when the French version is a still', async () => {
+    const { app } = buildApp()
+    const before = await uploadHero(app)
+    await app.request('/api/v1/assets/hero/locale-bytes?locale=fr', {
+      method: 'POST',
+      body: multipartForm({ file: { name: 'fr.png', bytes: await png(20, 20), type: 'image/png' } }),
+    })
+    const gif = await sharp([await gifFrame(255), await gifFrame(0)], { join: { animated: true } })
+      .gif()
+      .toBuffer()
+
+    const res = await replaceFile(app, 'hero', new Uint8Array(gif), 'image/gif')
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({
+      code: 'ASSET_ANIMATION_MISMATCH',
+      versions: ['fr'],
+      uploadAnimated: true,
+    })
+    const after = (await (await app.request('/api/v1/assets/hero')).json()) as { hash: string }
+    expect(after.hash).toBe(before.hash)
+  })
+
   it('400s when the file field is missing', async () => {
     const { app } = buildApp()
     await uploadHero(app)

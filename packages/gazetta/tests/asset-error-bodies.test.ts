@@ -23,6 +23,7 @@ import {
   AssetSizeExceededError,
   AssetStorageError,
   AssetValidationError,
+  AssetVersionsAnimationMismatchError,
 } from '../src/assets/errors.js'
 import { AssetInUseResponseSchema } from '../src/admin-api/schemas/assets.js'
 import { problemBody } from '../src/admin-api/problem.js'
@@ -122,6 +123,19 @@ describe('AssetError.toResponseBody()', () => {
     expect(err.toResponseBody()).toMatchObject({
       code: 'ASSET_ANIMATION_MISMATCH',
       defaultAnimated: false,
+      uploadAnimated: true,
+    })
+    expect(err).toBeInstanceOf(AssetValidationError)
+  })
+
+  it('AssetVersionsAnimationMismatchError names the versions that differ and how to get past it', () => {
+    const err = new AssetVersionsAnimationMismatchError('hero', ['ar', 'fr'], true)
+    expect(err.message).toBe(
+      '"hero" has still versions (ar, fr), but the uploaded file is an animated image. Upload a still image, or remove those versions first.',
+    )
+    expect(err.toResponseBody()).toMatchObject({
+      code: 'ASSET_ANIMATION_MISMATCH',
+      versions: ['ar', 'fr'],
       uploadAnimated: true,
     })
     expect(err).toBeInstanceOf(AssetValidationError)
