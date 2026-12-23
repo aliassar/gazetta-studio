@@ -75,6 +75,17 @@ export function createRouter() {
     const site = useSiteStore()
     await site.ensureLoaded()
 
+    // Await `ensureLoaded` so the first navigation's `?target=` lookup
+    // finds the named target. App.vue's `onMounted` hook also kicks
+    // off this load; both call sites share one in-flight promise via
+    // single-flight, so awaiting here is cheap on subsequent navigations.
+    // Without this, the first navigation runs before the targets list
+    // is populated, `setActiveTarget(name)` throws, and the catch
+    // clause silently strips `?target=` from the URL.
+    const activeTarget = useActiveTargetStore()
+    await activeTarget.ensureLoaded()
+    const urlTarget = to.query.target as string | undefined
+
     // Skip guard for non-editor routes
     const isDev = (name: string | undefined) => name?.toString().startsWith('dev')
     const isEditorRoute = !isDev(to.name?.toString()) && to.name !== 'home'
@@ -92,8 +103,12 @@ export function createRouter() {
       const leavingPage = !isEditorRoute || fromName !== toName || fromType !== toType
       const leavingEdit = fromEdit && !toEdit
       const switchingLocale = (from.query.locale as string | undefined) !== (to.query.locale as string | undefined)
+      // Compare targets, not the query: no ?target=, ?target=<default> and
+      // an unknown name all open the default target.
+      const known = activeTarget.targets.some(t => t.name === urlTarget)
+      const switchingTarget = activeTarget.activeTargetName !== (known ? urlTarget : activeTarget.defaultTargetName)
 
-      if ((leavingPage || leavingEdit || switchingLocale) && editing.hasPendingEdits) {
+      if ((leavingPage || leavingEdit || switchingLocale || switchingTarget) && editing.hasPendingEdits) {
         const guard = useUnsavedGuardStore()
         const result = await guard.guard()
         if (result === 'cancel') return false
@@ -107,17 +122,6 @@ export function createRouter() {
     // Sync active target from URL query param.
     // ?target=staging → switch to staging. No ?target= → use default (first editable).
     // Only non-default targets appear in the URL — keeps default URLs clean.
-    //
-    // Await `ensureLoaded` so the first navigation's `?target=` lookup
-    // finds the named target. App.vue's `onMounted` hook also kicks
-    // off this load; both call sites share one in-flight promise via
-    // single-flight, so awaiting here is cheap on subsequent navigations.
-    // Without this, the first navigation runs before the targets list
-    // is populated, `setActiveTarget(name)` throws, and the catch
-    // clause silently strips `?target=` from the URL.
-    const activeTarget = useActiveTargetStore()
-    await activeTarget.ensureLoaded()
-    const urlTarget = to.query.target as string | undefined
     if (urlTarget) {
       // Strip ?target= if it's the default — keep URLs clean
       if (urlTarget === activeTarget.defaultTargetName) {
