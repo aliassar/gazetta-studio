@@ -35,8 +35,9 @@ back" so you know without checking the banner.
 
 The checks start only when the browser reports that it's offline. If
 the network works but the admin's server is down or not answering, no
-banner appears: saves fail with "Cannot connect to server", and your
-unsaved edits are kept.
+banner appears: saves fail (with "Cannot connect to server" in Chrome
+and Edge, the browser's own network error elsewhere), and your unsaved
+edits are kept.
 
 ### Save behavior
 
@@ -68,8 +69,9 @@ Two actions:
   version under "Yours" and the saved one under "Theirs". A single
   value, such as the template, shows both values; a part with more
   inside, such as Components, shows its size and "(changes inside)".
-  A changed title shows as "Components — 7 items (changes inside)":
-  open the component to compare it.
+  A component's changed title shows in the Components row as "N items
+  (changes inside)": open the component to compare it. A changed SEO
+  title shows in the Metadata row.
 - **Discard my changes** — drops every unsaved edit on this page (in
   this language), including edits to other components you opened
   earlier, and reloads the server's current version.
@@ -108,7 +110,8 @@ version, as it would have if the tab had stayed open. If nobody did,
 Save works as usual. Edits kept by an older version of the admin,
 which didn't record the version, save over the current one.
 
-Leaving a page, switching language or switching target with unsaved
+Leaving a page, switching language or switching target from the top
+bar with unsaved
 edits asks Save / Don't Save / Cancel. **Save** saves them, **Don't
 Save** discards them, and **Cancel** keeps you where you are.
 
@@ -116,10 +119,12 @@ Edits left behind by a reload or a closed tab belong to the page,
 language and target they were made on, and stay there until you open
 it.
 
-Two tabs keep their drafts per component. If both tabs edit
-the same component, the last change replaces the other tab's draft,
-and saving or discarding it in one tab removes the other's draft too.
-Keep each component open in one tab at a time.
+Two tabs keep their stored drafts per component (moves and SEO
+settings: per page and language). If both tabs edit the
+same component, the last change replaces the other tab's stored draft, and
+saving or discarding it in one tab deletes the stored draft, though the
+other tab keeps showing its edit until it reloads. Keep each page open
+in one tab at a time.
 
 ### Shared computers
 
@@ -262,12 +267,12 @@ If you're behind a CDN, make sure `sw.js` isn't aggressively cached
 by an intermediary — when a new admin version ships, the SW file at
 `/admin/sw.js` needs to update so users get the toast. A short
 `Cache-Control` (e.g., `no-cache`, `max-age=0`) on `sw.js`
-specifically is the right move. The service worker also precaches
-`index.html` and the admin's JS and CSS: files under `/admin/assets/`
-have content-hashed names and can be cached forever, while
-`index.html` and custom editor and field bundles (`editors/`,
-`fields/`, `_shared/`) keep the same names between builds and need a
-short `Cache-Control` too.
+specifically is the right move. The service worker precaches only
+`index.html` and the admin's own JS and CSS under `/admin/assets/`.
+Files under `/admin/assets/` have content-hashed names and can be
+cached forever. `index.html` and the custom editor and field bundles
+(`editors/`, `fields/`, `_shared/`), which aren't precached, keep the
+same names between builds and need a short `Cache-Control` too.
 
 ### Configuration
 
@@ -351,7 +356,8 @@ failure. If the banner stays after the network is back, the admin's
 server is unreachable or answering errors there; check the admin
 process logs for the underlying cause.
 
-**Saves fail with "Cannot connect to server", but there's no banner.**
+**Saves fail with "Cannot connect to server" (or the browser's network
+error), but there's no banner.**
 
 The browser has a network, but the admin's server isn't answering. The
 banner only follows the browser's own offline signal. Check that the
