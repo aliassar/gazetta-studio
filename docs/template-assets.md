@@ -331,5 +331,5 @@ fails `gazetta validate`.
 
 - [`.claude/rules/design-media.md`](../.claude/rules/design-media.md) — full design model
 - [content-assets.md](content-assets.md) — author-facing guide
-- [migration.md](migration.md) — migrating from `z.string()` URLs
+- [migrate-to-assets.md](migrate-to-assets.md) — migrating from `z.string()` URLs
 - [transform-adapters.md](transform-adapters.md) — switching image delivery (sharp → Cloudflare)

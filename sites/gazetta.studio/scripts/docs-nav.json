@@ -77,8 +77,8 @@
           "description": "Custom editor and field mount contracts, embedded forms, admin CSS themes and token overrides."
         },
         {
-          "file": "migration.md",
-          "label": "Migration",
+          "file": "migrate-to-assets.md",
+          "label": "Migrate to assets",
           "description": "Move templates from plain string URLs to asset references."
         },
         {

@@ -389,7 +389,7 @@ categories of UX work happen at edges and aren't captured here:
 |---|---|---|
 | First-30-minutes onboarding (cold install → first publish) | Different friction shape; better captured by an "onboarding speedrun" practice (per session retrospective) | Future `docs/onboarding-friction.md` if/when we run those speedruns |
 | Power-user shortcuts (keyboard nav, multi-select) | Edge cases over the operating envelope; emerge after daily-use UX is solid | `design-scale.md` Future directions; per-feature design Future Directions |
-| Migration scenarios (existing site → Gazetta) | Operator-rare; covered by `docs/migration.md` per-feature | Per-feature migration sections |
+| Migration scenarios (existing site → Gazetta) | Operator-rare; no guide yet (`docs/migrate-to-assets.md` covers only moving image fields to asset references) | Per-feature migration sections |
 | Plugin author daily flow (CD1-3 are the "ship a plugin" cases; not the "use a plugin daily" cases) | Currently subsumed by Operator scenarios; if plugin DX becomes its own concern, split out | TBD when concrete demand surfaces |
 
 These get their own scenario corpus when they earn one — not v1.

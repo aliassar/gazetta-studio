@@ -60,8 +60,8 @@
             "href": "/docs/customize-editor"
           },
           {
-            "label": "Migration",
-            "href": "/docs/migration"
+            "label": "Migrate to assets",
+            "href": "/docs/migrate-to-assets"
           },
           {
             "label": "Transform adapters",

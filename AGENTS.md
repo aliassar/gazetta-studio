@@ -39,7 +39,7 @@ These are the instructions for any coding agent working in this repository. Clau
 - `docs/template-assets.md` — Template developer guide for asset references
 - `docs/content-assets.md` — Content author guide for the asset library
 - `docs/ai-alt-text.md` — AI alt text setup for operators (providers, credentials, per-target settings, privacy)
-- `docs/migration.md` — Migrating templates from `z.string()` URLs to `embeddedAsset()` references
+- `docs/migrate-to-assets.md` — Migrating templates from `z.string()` URLs to `embeddedAsset()` references
 - `docs/transform-adapters.md` — Per-target image delivery strategies
 - `docs/cache.md` — Admin read-side cache configuration + monitoring
 - `docs/offline.md` — Offline mode (cold-load reliability, save conflicts, browser support)

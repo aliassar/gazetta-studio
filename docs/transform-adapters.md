@@ -322,4 +322,4 @@ upload time, which uploads write whatever the adapter.
 
 - [template-assets.md](template-assets.md) — for template developers
 - [content-assets.md](content-assets.md) — for content authors
-- [migration.md](migration.md) — migrating from string URLs
+- [migrate-to-assets.md](migrate-to-assets.md) — migrating from string URLs

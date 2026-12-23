@@ -41,7 +41,7 @@ it('compiles schema inputs and optional, nullable, array and union asset shapes 
   expect(errors(resolve(import.meta.dirname, 'fixtures/content-types-1348.ts'))).toEqual([])
 }, 30000)
 it('compiles the actual migration guide optional-asset sample in strict mode', async () => {
-  const doc = await readFile(resolve(import.meta.dirname, '../../../docs/migration.md'), 'utf8')
+  const doc = await readFile(resolve(import.meta.dirname, '../../../docs/migrate-to-assets.md'), 'utf8')
   const section = doc.split('### Optional asset')[1].split('### Required-alt enforcement')[0]
   const sample = section.match(/```ts\n([\s\S]*?)```/)![1]
   const parent = tempDir('migration-optional')
