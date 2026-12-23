@@ -21,18 +21,22 @@ offline"; offline is what happens to them. There's no toggle.
 
 ### Connection state
 
-A thin strip appears at the top of the admin when the connection isn't
-healthy:
+A thin strip appears at the top of the admin when the browser reports
+that it has no network:
 
 | State | What you see | What it means |
 |---|---|---|
 | Online | Nothing | Saves go through normally. The absence is the state. |
-| Connection unstable | Subtle "Connection unstable" with spinner | Recent request failed; admin is probing the server. Editing keeps working. |
-| Offline | Persistent "Offline" banner with "Check connection" button | Server unreachable. Saving needs the connection; your unsaved edits are kept meanwhile. |
-| Reconnecting | Subtle "Reconnecting" indicator | Server just answered; admin is catching up. Brief — usually a flash. |
+| Connection unstable | Subtle "Connection unstable" with spinner | The browser reports no network; the admin is checking the server every 5 seconds. Editing keeps working. |
+| Offline | Persistent "Offline" banner with "Check connection" button | Three checks failed in a row (about 10 seconds). Saving needs the connection; your unsaved edits are kept meanwhile. |
 
 When connection returns after offline, a transient toast says "Connection
 back" so you know without checking the banner.
+
+The checks start only when the browser reports that it's offline. If
+the network works but the admin's server is down or not answering, no
+banner appears: saves fail with "Cannot connect to server", and your
+unsaved edits are kept.
 
 ### Save behavior
 
@@ -59,11 +63,13 @@ of a silent overwrite.
 
 Two actions:
 
-- **Show what changed** — opens a diff of the page's template, route,
-  metadata, content and components. Plain values show side by side
-  ("Template: 'hero' vs 'banner'"); metadata, content and components
-  show "(changes inside)" without diving deep — at-a-glance information
-  so you can decide.
+- **Show what changed** — opens a table of the parts of the page that
+  differ (Template, Route, Metadata, Content, Components), with your
+  version under "Yours" and the saved one under "Theirs". A single
+  value, such as the template, shows both values; a part with more
+  inside, such as Components, shows its size and "(changes inside)".
+  A changed title shows as "Components — 7 items (changes inside)":
+  open the component to compare it.
 - **Discard my changes** — drops every unsaved edit on this page (in
   this language), including edits to other components you opened
   earlier, and reloads the server's current version.
@@ -90,10 +96,10 @@ Three kinds of edits survive reload:
   save. It comes back on its own page, in the language you edited it
   in; other pages have nothing to save.
 
-All three work across multiple pages. If you have unsaved edits on
-`/home/_root` AND on `/about/_root`, both come back when you
-navigate to those pages after reload. The saved baseline is
-fetched fresh from the server; your dirty edits overlay on top.
+All three work across multiple pages. If a reload or a closed tab
+left unsaved edits on `home` and on `about`, both come back when you
+open those pages. The saved baseline is fetched fresh from the
+server; your dirty edits overlay on top.
 
 Each unsaved edit remembers the version of the page it was made on.
 If someone else saved that page while your tab was closed, Save shows
@@ -102,14 +108,18 @@ version, as it would have if the tab had stayed open. If nobody did,
 Save works as usual. Edits kept by an older version of the admin,
 which didn't record the version, save over the current one.
 
-Save clears the dirty state for the saved item; navigating to a
-different page doesn't lose the others. **Don't Save** discards them.
+Leaving a page, switching language or switching target with unsaved
+edits asks Save / Don't Save / Cancel. **Save** saves them, **Don't
+Save** discards them, and **Cancel** keeps you where you are.
 
-Unsaved edits belong to the target you made them on. Switch from
-`local` to `staging` and the edits you left on `local` stay there;
-they come back when you switch back. Edits in two tabs are kept
-separately, so one tab never erases the other's — but if both tabs
-edit the *same* field, the last one written wins.
+Edits left behind by a reload or a closed tab belong to the page,
+language and target they were made on, and stay there until you open
+it.
+
+Two tabs keep their drafts per component. If both tabs edit
+the same component, the last change replaces the other tab's draft,
+and saving or discarding it in one tab removes the other's draft too.
+Keep each component open in one tab at a time.
 
 ### Shared computers
 
@@ -151,9 +161,10 @@ banner stays.
 
 Once you've used the admin online in a browser, you can open it there
 offline — including a bookmarked page URL — and see the site tree as it
-was last time. The lists come from the last answers the server gave;
-the Offline banner tells you they may be out of date. They are kept for
-7 days.
+was last time. The lists come from the last answers the server gave,
+so they may be out of date. They are kept for 7 days. The banner says
+"Connection unstable" when the site tree appears and turns "Offline"
+about 10 seconds later.
 
 Opening a page in the editor offline doesn't work yet (#969).
 
@@ -217,18 +228,17 @@ it at all. `index.html` runs a small check before the bundle loads and
 shows "This browser is too old for the Gazetta admin" with the minimum
 versions instead of leaving a broken page.
 
-Every browser at or above that floor already ships IndexedDB,
-BroadcastChannel and Service Worker, so the offline features need no
-extra version matrix. When IndexedDB is unavailable (private or
-incognito modes), the admin warns once via console and falls back to
-in-memory storage: works for the tab session, lost on reload. Authors
-using private browsing should expect the warning.
+Every browser at or above that floor ships IndexedDB and Service
+Worker, so the offline features need no extra version matrix. When
+IndexedDB can't be opened, the admin warns once in the console and
+falls back to in-memory storage: it works for the tab session and is
+lost on reload.
 
 ### HTTPS requirement
 
-Service workers require HTTPS in production. Localhost development
-works on HTTP. This was already a Gazetta requirement for auth
-cookies — no new constraint introduced by offline mode.
+Browsers register service workers only on HTTPS or `localhost`, so
+serve the admin over HTTPS in production. Without HTTPS the admin
+still works, but it can't open offline.
 
 If you're serving the admin behind a reverse proxy, terminate TLS at
 the proxy (Caddy, nginx, Cloudflare) and pass through. The admin's
@@ -237,16 +247,27 @@ service worker registers at `/admin/sw.js` and scopes to `/admin/`.
 ### What needs to be deployed
 
 Nothing extra. Offline mode is built into the admin SPA; the service
-worker ships in the same `dist/` bundle as `index.html` and the JS/CSS
-chunks. Standard `gazetta serve` or any static host serving the
-admin works.
+worker ships in the same `dist/admin/` bundle as `index.html` and the
+JS/CSS chunks. `gazetta build` builds it and `gazetta admin` serves it,
+with the admin API at `/admin/api`. A static host can't serve the admin
+on its own, since it needs that API; `gazetta serve` serves only a
+target's site.
+
+`gazetta dev` from npm serves the built admin with its service worker.
+In the Gazetta monorepo, `gazetta dev` runs the admin through Vite with
+no service worker, so check offline behaviour with `gazetta build` and
+`gazetta admin`.
 
 If you're behind a CDN, make sure `sw.js` isn't aggressively cached
 by an intermediary — when a new admin version ships, the SW file at
 `/admin/sw.js` needs to update so users get the toast. A short
 `Cache-Control` (e.g., `no-cache`, `max-age=0`) on `sw.js`
-specifically is the right move; the chunks it precaches have
-content-hashed filenames and can be cached forever.
+specifically is the right move. The service worker also precaches
+`index.html` and the admin's JS and CSS: files under `/admin/assets/`
+have content-hashed names and can be cached forever, while
+`index.html` and custom editor and field bundles (`editors/`,
+`fields/`, `_shared/`) keep the same names between builds and need a
+short `Cache-Control` too.
 
 ### Configuration
 
@@ -274,7 +295,8 @@ forced to refresh until they choose.
 
 ### Verifying it works
 
-Quick check after deploying a new version:
+Quick check after deploying a new version (served by `gazetta admin`
+after `gazetta build`):
 
 ```
 1. Open the admin in a normal tab → admin loads.
@@ -294,8 +316,8 @@ Quick check after deploying a new version:
 
 If step 5 shows "site can't be reached" rather than the admin loading
 offline, the service worker isn't registered correctly. Check that
-`/admin/sw.js` is reachable directly (HTTP 200, `Content-Type:
-application/javascript`).
+`/admin/sw.js` is reachable directly (HTTP 200 with a JavaScript
+content type, such as `text/javascript`).
 
 ### Multi-instance deployments
 
@@ -314,19 +336,26 @@ If you run the admin behind a load balancer with multiple instances:
 
 **"Was edited by someone else" appears unexpectedly.**
 
-Either someone really did edit the page (check the audit log when
-audit ships in a future release), or the file was changed on disk
+Either someone really did edit the page (check the
+[audit log](audit.md)), or the file was changed on disk
 out-of-band — `git pull`, manual `sed`, an editor watching the
-filesystem, etc. The admin compares the manifest's content hash
-between your read and your write; any change between those two
+filesystem, etc. The admin compares the page's save version (its
+`ETag`) between your read and your write; any change between those two
 moments triggers the conflict.
 
 **Banner says "Offline" but I can browse other sites.**
 
-The admin probes `GET /api/health`. If that endpoint is reachable
-but returning errors (5xx), the admin treats it as offline — the
-server is up but unhealthy. Check the admin process logs for the
-underlying cause.
+Once the browser has reported that it's offline, the admin checks
+`GET /admin/api/health`, and any answer other than 2xx counts as a
+failure. If the banner stays after the network is back, the admin's
+server is unreachable or answering errors there; check the admin
+process logs for the underlying cause.
+
+**Saves fail with "Cannot connect to server", but there's no banner.**
+
+The browser has a network, but the admin's server isn't answering. The
+banner only follows the browser's own offline signal. Check that the
+admin process is running and reachable.
 
 **Service worker doesn't update.**
 
@@ -337,10 +366,9 @@ served, the `/admin/sw.js` URL is being cached by an intermediary
 
 **IndexedDB warning in console.**
 
-Most likely the user is in private browsing. Admin still works,
-just without persistence — refresh loses tab-session state.
-Document this for users who need to know; nothing to fix on the
-operator side.
+The browser refused to open IndexedDB. The admin still works, just
+without persistence — refresh loses tab-session state. Nothing to fix
+on the operator side.
 
 ## Roadmap
 
@@ -350,15 +378,15 @@ What's deferred in v1 with documented triggers to revisit:
   connection returns; see "What v1 does NOT do" above.
 - **Live multi-author concurrent editing** — Tier 3 strategic bet;
   needs OT/CRDT design.
-- **Audit integration** — once the save queue ships, replayed save events should mark
-  `metadata.replayed: true` with the original-attempt timestamp.
-  Lands when the audit-log foundation ships.
+- **Audit integration** — once the save queue ships, replayed save
+  events should mark `metadata.replayed: true` with the
+  original-attempt timestamp.
 
 ## Reference
 
 - Design doc: [`.claude/rules/design-offline.md`](../.claude/rules/design-offline.md)
 - Cache layer (read-side, server): [`docs/cache.md`](cache.md) — the L4
   cache the offline L6 cache mirrors
-- Save concurrency (the etag mechanism): admin API documents the
-  `If-Match` header contract; refer to the design doc for the
-  client-side chain projection model
+- Save concurrency (the etag mechanism): the `ETag` / `If-Match`
+  contract is in the [admin API conventions](api.md); refer to the
+  design doc for the client-side chain projection model
