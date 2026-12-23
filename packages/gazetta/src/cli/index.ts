@@ -30,6 +30,7 @@ import {
 } from './agents-section.js'
 import { describeAgentsUpdate, findGazettaProject, updateAgents } from './agents-update.js'
 import { authTrustOf, exitOnListenError, resolveListenHost, resolveListenPort, SERVER_COMMANDS } from './listen-host.js'
+import { devArchiveResponse } from './dev-archive.js'
 import { devNotFound } from './dev-not-found.js'
 import { isInside } from './is-inside.js'
 import { isArchived } from '../archive-helpers.js'
@@ -1552,6 +1553,8 @@ async function runDev(siteDir: string, port: number, hostFlag?: string) {
           templatesDir,
           manifest: live.manifest,
         })
+        const archived = devArchiveResponse(freshSite, pageName, pageLocale, c.req.param())
+        if (archived) return archived
         const resolved = await resolvePage(pageName, freshSite, pageLocale)
         const freshPage = pageLocale
           ? freshSite.pageLocales.get(pageName)?.locales.get(pageLocale)
@@ -1593,6 +1596,8 @@ async function runDev(siteDir: string, port: number, hostFlag?: string) {
               templatesDir,
               manifest: live.manifest,
             })
+            const archived = devArchiveResponse(freshSite, pageName, loc, c.req.param())
+            if (archived) return archived
             const resolved = await resolvePage(pageName, freshSite, loc)
             const freshPage = freshSite.pages.get(pageName)
             const html = await renderPage(resolved, {
@@ -1723,10 +1728,12 @@ async function runDev(siteDir: string, port: number, hostFlag?: string) {
       for (const [pageName, page] of freshSite.pages) {
         const routeParams = matchPageRoute(page.route, rest)
         if (!routeParams) continue
+        const archived = devArchiveResponse(freshSite, pageName, loc, routeParams)
+        if (archived) return archived
         const rendered = await renderFresh(pageName, routeParams, 200)
         if (rendered) return rendered
       }
-      const notFoundPage = [...freshSite.pages.entries()].find(([, p]) => p.route === '/404')
+      const notFoundPage = [...freshSite.pages.entries()].find(([, p]) => p.route === '/404' && !isArchived(p))
       if (notFoundPage) {
         const rendered = await renderFresh(notFoundPage[0], {}, 404)
         if (rendered) return rendered
