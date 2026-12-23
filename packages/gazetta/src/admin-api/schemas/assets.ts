@@ -24,6 +24,7 @@ export type { AssetRef } from '../../assets/refs.js'
 // `AssetInUseError` from here and uses `instanceof` to branch; the server
 // throws the same class. One identity across the wire.
 export {
+  AssetAnimationMismatchError,
   AssetInUseError,
   AssetKindMismatchError,
   AssetManifestCorruptError,

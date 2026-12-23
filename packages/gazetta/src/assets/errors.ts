@@ -12,6 +12,7 @@
  */
 
 export type AssetErrorCode =
+  | 'ASSET_ANIMATION_MISMATCH'
   | 'ASSET_VALIDATION_FAILED'
   | 'ASSET_MIME_MISMATCH'
   | 'ASSET_SIZE_EXCEEDED'
@@ -166,6 +167,37 @@ export class AssetMimeMismatchError extends AssetValidationError {
   ) {
     super(buildMimeMismatchMessage(sniffedMime, allowedMimes))
   }
+}
+
+/**
+ * The bytes of a language (or theme) version are animated and the
+ * default's aren't, or the other way round. Templates render the two
+ * differently, so one asset can't mix them (design-media.md →
+ * Locale-override consistency checks at upload).
+ */
+export class AssetAnimationMismatchError extends AssetValidationError {
+  readonly code = 'ASSET_ANIMATION_MISMATCH' as const
+  constructor(
+    public readonly assetName: string,
+    public readonly defaultAnimated: boolean,
+    public readonly uploadAnimated: boolean,
+  ) {
+    super(
+      `"${assetName}" is ${describeMotion(defaultAnimated)}, but the uploaded file is ${describeMotion(uploadAnimated)}. Upload ${describeMotion(defaultAnimated)}, or use a separate asset.`,
+    )
+  }
+
+  override toResponseBody(): AssetErrorResponseBody {
+    return {
+      ...super.toResponseBody(),
+      defaultAnimated: this.defaultAnimated,
+      uploadAnimated: this.uploadAnimated,
+    }
+  }
+}
+
+function describeMotion(animated: boolean): string {
+  return animated ? 'an animated image' : 'a still image'
 }
 
 function buildMimeMismatchMessage(sniffedMime: string | null, allowedMimes: readonly string[]): string {

@@ -5,13 +5,14 @@
  *   - removeOverride deletes a single override slice cleanly
  *   - delete cascades through overrides (extra paths picked up by enumeration)
  *   - an animated language version keeps its animation fields and poster
+ *   - a language version whose animated flag differs from the default's is refused
  *
  * The full happy-path of default-only ingest is in assets-ingest.test.ts;
  * here we only cover the locale-specific behavior.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { deleteAsset } from '../src/assets/delete.js'
@@ -20,8 +21,9 @@ import { ingestAsset } from '../src/assets/ingest.js'
 import { ingestLocaleBytes } from '../src/assets/ingest-locale.js'
 import { readManifest } from '../src/assets/manifest.js'
 import { removeOverride } from '../src/assets/remove-override.js'
+import { replaceAssetBytes } from '../src/assets/replace-bytes.js'
 import { resolveAssetRefs } from '../src/assets/resolve.js'
-import { AssetManifestNotFoundError } from '../src/assets/errors.js'
+import { AssetAnimationMismatchError, AssetManifestNotFoundError } from '../src/assets/errors.js'
 import { buildSelector } from '../src/schema/dimensions.js'
 import { createContentRoot } from '../src/content-root.js'
 import { createHistoryProvider } from '../src/history-provider.js'
@@ -515,7 +517,7 @@ describe('animated language versions', () => {
     const storage = createFilesystemProvider(testDir)
     const history = createHistoryProvider({ storage })
     const contentRoot = createContentRoot(storage)
-    await seedDefaultAsset('hero')
+    await seedAnimatedDefault()
 
     const result = await ingestLocaleBytes({
       storage,
@@ -532,11 +534,52 @@ describe('animated language versions', () => {
     expect(Object.keys(upload.snapshot)).toContain(`assets/${result.manifest.poster}`)
   })
 
-  it('uploading a still over an animated French version drops the animation fields', async () => {
+  it('refuses an animated French version of a still image and writes nothing', async () => {
     await seedDefaultAsset('hero')
+    const before = await readdir(join(testDir, 'assets'))
+
+    const err = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES)).catch((e: unknown) => e)
+
+    expect(err).toBeInstanceOf(AssetAnimationMismatchError)
+    expect(err).toMatchObject({ httpStatus: 400, defaultAnimated: false, uploadAnimated: true })
+    expect(await readdir(join(testDir, 'assets'))).toEqual(before)
+  })
+
+  it('refuses a still French version of an animated image and keeps the one already there', async () => {
+    await seedAnimatedDefault()
+    await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
+    const before = await readdir(join(testDir, 'assets'))
+    const manifest = await readFile(frPath(), 'utf-8')
+
+    const err = await uploadFr(new Uint8Array(await png(24, 24))).catch((e: unknown) => e)
+
+    expect(err).toBeInstanceOf(AssetAnimationMismatchError)
+    expect(err).toMatchObject({ httpStatus: 400, defaultAnimated: true, uploadAnimated: false })
+    expect(await readdir(join(testDir, 'assets'))).toEqual(before)
+    expect(await readFile(frPath(), 'utf-8')).toBe(manifest)
+  })
+
+  it('reports a broken animated file as broken, not as a still', async () => {
+    await seedAnimatedDefault()
+    const bytes = new Uint8Array(ANIMATED_GIF_BYTES.subarray(0, 30))
+
+    await expect(uploadFr(bytes)).rejects.toMatchObject({ code: 'ASSET_VARIANT_GENERATION_FAILED' })
+  })
+
+  it('uploading a still over an animated French version drops the animation fields', async () => {
+    const storage = createFilesystemProvider(testDir)
+    await seedAnimatedDefault()
     const animated = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
     expect(animated.manifest.animated).toBe(true)
     expect(animated.manifest.poster).toBeTruthy()
+    // Once the default itself is a still, the French version has to become one too.
+    await replaceAssetBytes({
+      storage,
+      assetsRoot: 'assets',
+      siteDir: '',
+      assetName: 'hero',
+      bytes: streamOf(new Uint8Array(await jpeg())),
+    })
     await uploadFr(new Uint8Array(await png(24, 24)))
 
     const written = JSON.parse(await readFile(frPath(), 'utf-8'))
@@ -550,7 +593,7 @@ describe('animated language versions', () => {
 
   it('removing animated French bytes deletes the poster and keeps only the metadata', async () => {
     const storage = createFilesystemProvider(testDir)
-    await seedDefaultAsset('hero')
+    await seedAnimatedDefault()
     await writeFile(frPath(), JSON.stringify({ version: 1, name: 'hero', alt: 'Chargement' }))
     const result = await uploadFr(new Uint8Array(ANIMATED_GIF_BYTES))
     expect(existsSync(join(testDir, `assets/${result.manifest.poster}`))).toBe(true)

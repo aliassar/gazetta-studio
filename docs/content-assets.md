@@ -116,6 +116,10 @@ own first-frame poster (`hero-{hash}.fr-poster.png`) and no smaller
 versions, like an animated upload. Removing the override removes its
 poster too.
 
+A language version has to match the default: an animated image takes
+animated versions and a still image takes stills. Anything else is
+refused; use a separate asset for it.
+
 ## The detail pane
 
 Click a card. The right pane shows:

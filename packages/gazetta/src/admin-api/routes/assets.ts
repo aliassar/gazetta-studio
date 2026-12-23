@@ -442,7 +442,8 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
    *
    * Responses:
    *   201 Created           — { manifest, bytesPath }
-   *   400 Bad Request       — invalid or empty selector, or a locale the site doesn't list
+   *   400 Bad Request       — invalid or empty selector, a locale the site doesn't list, or an
+   *                           animated override of a still default (or the other way round)
    *   404 Not Found         — asset doesn't exist
    *   409 Kind Mismatch     — override MIME category differs from default
    *   500 Storage Failure   — underlying write failed
@@ -466,6 +467,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
           'ASSET_PATH_TRAVERSAL',
           'ASSET_SIZE_EXCEEDED',
           'ASSET_MIME_MISMATCH',
+          'ASSET_ANIMATION_MISMATCH',
           'ASSET_PREPROCESS_FAILED',
           'ASSET_VARIANT_GENERATION_FAILED',
         ],
