@@ -381,3 +381,82 @@ describe('upload hooks on replace-file', () => {
     expect(after[0].result.hash).toBe(manifest.hash)
   })
 })
+
+describe('afterUpload receives the stored asset', () => {
+  async function png(width: number, height: number): Promise<Uint8Array> {
+    const buf = await sharp({ create: { width, height, channels: 3, background: { r: 200, g: 10, b: 10 } } })
+      .png()
+      .toBuffer()
+    return new Uint8Array(buf)
+  }
+
+  function recordingHooks(after: CapturedAfter[]) {
+    const hooks = new HookRegistry()
+    const record: AfterUploadHook = async (asset, result) => {
+      after.push({ asset, result })
+    }
+    hooks.register('afterUpload', record, { name: 'record' })
+    hooks.seal()
+    return hooks
+  }
+
+  it('upload: mime, size, dimensions and path come from the stored manifest, not the browser', async () => {
+    const after: CapturedAfter[] = []
+    const { app, storage } = buildApp({ hooks: recordingHooks(after) })
+    const res = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({
+        file: { name: 'hero.png', bytes: await png(40, 20), type: 'application/octet-stream' },
+        name: 'hero',
+        alt: 'A red block',
+      }),
+    })
+    expect(res.status).toBe(201)
+    const body = (await res.json()) as { bytesPath: string }
+    const manifest = JSON.parse(await storage.readFile('assets/hero.asset.json'))
+
+    expect(after).toHaveLength(1)
+    const [{ asset, result }] = after
+    expect(asset).toEqual({
+      name: 'hero',
+      mime: manifest.mime,
+      size: manifest.size,
+      width: 40,
+      height: 20,
+      alt: 'A red block',
+    })
+    expect(asset.mime).toBe('image/png')
+    expect(result.asset).toEqual(asset)
+    expect(result.hash).toBe(manifest.hash)
+    expect(result.path).toBe(body.bytesPath)
+    expect(await storage.exists(result.path)).toBe(true)
+  })
+
+  it('replace file: the asset and path describe the new stored bytes', async () => {
+    const after: CapturedAfter[] = []
+    const { app, storage } = buildApp({ hooks: recordingHooks(after) })
+    const seeded = await app.request('/api/v1/assets', {
+      method: 'POST',
+      body: multipartForm({
+        file: { name: 'hero.jpg', bytes: new Uint8Array(await jpegBuffer()), type: 'image/jpeg' },
+        name: 'hero',
+      }),
+    })
+    expect(seeded.status).toBe(201)
+    after.length = 0
+
+    const res = await app.request('/api/v1/assets/hero/replace-file', {
+      method: 'POST',
+      body: multipartForm({ file: { name: 'new.png', bytes: await png(90, 30), type: 'application/octet-stream' } }),
+    })
+    expect(res.status).toBe(200)
+    const manifest = JSON.parse(await storage.readFile('assets/hero.asset.json'))
+
+    expect(after).toHaveLength(1)
+    const [{ asset, result }] = after
+    expect(asset).toMatchObject({ name: 'hero', mime: 'image/png', size: manifest.size, width: 90, height: 30 })
+    expect(result.hash).toBe(manifest.hash)
+    expect(result.path).toBe(`assets/hero-${manifest.hash}.png`)
+    expect(await storage.exists(result.path)).toBe(true)
+  })
+})
