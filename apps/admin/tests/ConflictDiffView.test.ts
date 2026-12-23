@@ -102,6 +102,53 @@ describe('ConflictDiffView', () => {
     expect(pendingCell).toContain('3 items')
   })
 
+  describe('hero title conflict (#1385)', () => {
+    // The 409 body / GET carries the page summary shape (dir, name,
+    // locales); the pending side carries `content: undefined` and
+    // components without the server-assigned ids.
+    const current = {
+      name: 'home',
+      dir: 'pages/home',
+      locales: ['en', 'fr'],
+      template: 'page-default',
+      route: '/',
+      metadata: { title: 'Home', description: 'Welcome' },
+      components: [
+        { id: 'c1', name: 'hero', template: 'hero', content: { title: 'Theirs', subtitle: 'Sub' } },
+        '@footer',
+      ],
+    }
+    const pending = {
+      template: 'page-default',
+      content: undefined,
+      route: '/',
+      metadata: { description: 'Welcome', title: 'Home' },
+      components: [{ name: 'hero', template: 'hero', content: { subtitle: 'Sub', title: 'Mine' } }, '@footer'],
+    }
+
+    it('lists no internal fields or unset Content row', () => {
+      const wrapper = mountDiff(current, pending)
+      for (const key of ['dir', 'name', 'locales', 'content']) {
+        expect(wrapper.find(`[data-testid="conflict-diff-row-${key}"]`).exists()).toBe(false)
+      }
+      expect(wrapper.text()).not.toContain('(unset)')
+      expect(wrapper.find('[data-testid="conflict-diff-row-components"]').exists()).toBe(true)
+    })
+
+    it('treats objects with the same keys in a different order as equal', () => {
+      const wrapper = mountDiff(current, pending)
+      expect(wrapper.find('[data-testid="conflict-diff-row-metadata"]').exists()).toBe(false)
+    })
+
+    it('ignores server-assigned component ids', () => {
+      const wrapper = mountDiff(
+        { components: [{ id: 'c1', name: 'hero', template: 'hero', content: { title: 'Same' } }] },
+        { components: [{ name: 'hero', template: 'hero', content: { title: 'Same' } }] },
+      )
+      expect(wrapper.find('[data-testid="conflict-diff-empty"]').exists()).toBe(true)
+    })
+  })
+
   it('handles null vs missing key distinction', () => {
     // null is a present-with-null-value; missing is absent. Both
     // sides treat the value as `(only in ...)` only when truly absent.
