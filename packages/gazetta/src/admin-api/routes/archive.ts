@@ -416,7 +416,44 @@ export async function handleArchive(
   }
   if (aliasOf) archived.aliasOf = aliasOf
 
+  // Audit metadata captures aliasOf and (when force bypass) the live
+  // refs the operator overrode — forensics finds the broken refs
+  // through the bypass list per Q5 E1 audit shape.
+  // Cut 14 (fixed in #1344): also capture priorReviewState if the
+  // item has a review sidecar in a non-draft state.
+  // Built before the write, so nothing that can fail sits between the
+  // write and its audit event (#2018).
+  const archiveMetadata: Record<string, unknown> = {
+    ...(await archiveReviewMetadata(source.contentRoot, handle.scopeKind, name)),
+  }
+  if (aliasOf) archiveMetadata.aliasOf = aliasOf
+  if (force) {
+    archiveMetadata.forced = true
+    const bypassedRefs = collectLiveRefs(handle, site, name)
+    if (bypassedRefs.length > 0) archiveMetadata.bypassedRefs = bypassedRefs
+  }
+  const withdrawEvent = await buildAutoWithdrawEvent(source.contentRoot, handle.scopeKind, name)
+
   await writeManifest(source, handle, name, archived, manifest)
+
+  // Cut 14 (fixed in #1344): when archiving an item whose review
+  // sidecar is `pending-review`, emit the synthetic `review-withdraw`
+  // event FIRST per design-soft-delete.md Q9 N-A.2. Approved state (no
+  // synthetic withdraw) is captured via priorReviewState on the archive
+  // event itself. No sidecar means draft: returns null, a no-op.
+  if (withdrawEvent) {
+    await c.var.audit.record(withdrawEvent)
+  }
+  await c.var.audit.record({
+    action: 'archive',
+    outcome: 'success',
+    scope: { kind: handle.scopeKind, name },
+    metadata: Object.keys(archiveMetadata).length > 0 ? archiveMetadata : undefined,
+  })
+  // #1344: the archive consumed the item's review state (auto-withdraw
+  // event and/or priorReviewState metadata carry the forensic record);
+  // reset it to draft so a later restore starts clean per Q9 N-B.1.
+  await resetReviewStateForItem(source.contentRoot, handle.scopeKind, name)
 
   // Write the archive-aliases sidecar (Cut 5a). The relation's
   // `extract` returns `{aliasOf}` only when archived === true AND
@@ -434,39 +471,6 @@ export async function handleArchive(
     source.cache.invalidatePrefix(`${handle.scopeKind}s:`),
     handle.scopeKind === 'fragment' ? source.cache.invalidatePrefix('pages:') : Promise.resolve(),
   ])
-  // Audit metadata captures aliasOf and (when force bypass) the live
-  // refs the operator overrode — forensics finds the broken refs
-  // through the bypass list per Q5 E1 audit shape.
-  // Cut 14 (fixed in #1344): also capture priorReviewState if the
-  // item has a review sidecar in a non-draft state.
-  const archiveMetadata: Record<string, unknown> = {
-    ...(await archiveReviewMetadata(source.contentRoot, handle.scopeKind, name)),
-  }
-  if (aliasOf) archiveMetadata.aliasOf = aliasOf
-  if (force) {
-    archiveMetadata.forced = true
-    const bypassedRefs = collectLiveRefs(handle, site, name)
-    if (bypassedRefs.length > 0) archiveMetadata.bypassedRefs = bypassedRefs
-  }
-  // Cut 14 (fixed in #1344): when archiving an item whose review
-  // sidecar is `pending-review`, emit the synthetic `review-withdraw`
-  // event FIRST per design-soft-delete.md Q9 N-A.2. Approved state (no
-  // synthetic withdraw) is captured via priorReviewState on the archive
-  // event itself. No sidecar means draft: returns null, a no-op.
-  const withdrawEvent = await buildAutoWithdrawEvent(source.contentRoot, handle.scopeKind, name)
-  if (withdrawEvent) {
-    await c.var.audit.record(withdrawEvent)
-  }
-  await c.var.audit.record({
-    action: 'archive',
-    outcome: 'success',
-    scope: { kind: handle.scopeKind, name },
-    metadata: Object.keys(archiveMetadata).length > 0 ? archiveMetadata : undefined,
-  })
-  // #1344: the archive consumed the item's review state (auto-withdraw
-  // event and/or priorReviewState metadata carry the forensic record);
-  // reset it to draft so a later restore starts clean per Q9 N-B.1.
-  await resetReviewStateForItem(source.contentRoot, handle.scopeKind, name)
   // Background-stage validators (P1, P5) re-run on the archived item.
   // Fire-and-forget per `manifest-save.ts` shape; the scanner emits
   // its own SSE event when the pass completes.
@@ -515,6 +519,12 @@ async function handleUnarchive(
   const restored: ComponentManifest = stripReviewStateForRestore(stripArchiveFields(manifest))
 
   await writeManifest(source, handle, name, restored, manifest)
+  // Recorded before the steps below, which can fail (#2018).
+  await c.var.audit.record({
+    action: 'unarchive',
+    outcome: 'success',
+    scope: { kind: handle.scopeKind, name },
+  })
 
   // #1344: reset the review sidecar so the restored item is in draft
   // per Q9 N-B.1, regardless of the state it had when archived.
@@ -529,11 +539,6 @@ async function handleUnarchive(
     source.cache.invalidatePrefix(`${handle.scopeKind}s:`),
     handle.scopeKind === 'fragment' ? source.cache.invalidatePrefix('pages:') : Promise.resolve(),
   ])
-  await c.var.audit.record({
-    action: 'unarchive',
-    outcome: 'success',
-    scope: { kind: handle.scopeKind, name },
-  })
   // Background-stage validators re-run on the restored item — clears
   // stale archive-related issues from the scanner cache.
   notifyScanner(scanner, handle, name)
@@ -629,6 +634,16 @@ async function writeAliasEdit(
   else updated.aliasOf = aliasOf
 
   await writeManifest(source, handle, name, updated, manifest)
+  // Recorded before the steps below, which can fail (#2018).
+  await c.var.audit.record({
+    action: 'archive',
+    outcome: 'success',
+    scope: { kind: handle.scopeKind, name },
+    metadata: {
+      aliasEdited: true,
+      ...(aliasOf ? { aliasOf } : { aliasDropped: true }),
+    },
+  })
 
   // Update the archive-aliases sidecar — extract sees the new aliasOf
   // (or empty set when dropped) and the diff handles add/remove.
@@ -639,15 +654,6 @@ async function writeAliasEdit(
     source.cache.invalidatePrefix(`${handle.scopeKind}s:`),
     handle.scopeKind === 'fragment' ? source.cache.invalidatePrefix('pages:') : Promise.resolve(),
   ])
-  await c.var.audit.record({
-    action: 'archive',
-    outcome: 'success',
-    scope: { kind: handle.scopeKind, name },
-    metadata: {
-      aliasEdited: true,
-      ...(aliasOf ? { aliasOf } : { aliasDropped: true }),
-    },
-  })
   // Re-validate after alias edit — P5 (`aliasof-points-to-archived`)
   // and P2 (`dangling-alias`) depend on the manifest's aliasOf field.
   notifyScanner(scanner, handle, name)
@@ -712,6 +718,27 @@ export async function handlePurge(
 
   await source.storage.rm(itemDir)
 
+  // Audit metadata captures the bypass when `?force=true` cleared
+  // blockers — per Q8 audit shape (Q5 E1 lock). Forensics finds the
+  // broken refs / dangling aliases by querying the bypass arrays.
+  // Recorded before the steps below, which can fail (#2018).
+  const metadata: Record<string, unknown> = {}
+  if (manifest.archived === true) {
+    if (manifest.archivedAt) metadata.archivedAt = manifest.archivedAt
+    if (manifest.archivedBy) metadata.archivedBy = manifest.archivedBy
+  }
+  if (force) {
+    metadata.forced = true
+    if (aliases.length > 0) metadata.bypassedAliases = aliases
+    if (liveRefs.length > 0) metadata.bypassedRefs = liveRefs
+  }
+  await c.var.audit.record({
+    action: 'purge',
+    outcome: 'success',
+    scope: { kind: handle.scopeKind, name },
+    metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+  })
+
   // Tear down dep-sidecars — purge IS edge removal. Asset-refs +
   // fragment-deps go away; archive-aliases tears down too. Per-locale
   // variants share the directory, but we tear down their sidecars
@@ -739,25 +766,6 @@ export async function handlePurge(
     handle.scopeKind === 'fragment' ? source.cache.invalidatePrefix('pages:') : Promise.resolve(),
   ])
 
-  // Audit metadata captures the bypass when `?force=true` cleared
-  // blockers — per Q8 audit shape (Q5 E1 lock). Forensics finds the
-  // broken refs / dangling aliases by querying the bypass arrays.
-  const metadata: Record<string, unknown> = {}
-  if (manifest.archived === true) {
-    if (manifest.archivedAt) metadata.archivedAt = manifest.archivedAt
-    if (manifest.archivedBy) metadata.archivedBy = manifest.archivedBy
-  }
-  if (force) {
-    metadata.forced = true
-    if (aliases.length > 0) metadata.bypassedAliases = aliases
-    if (liveRefs.length > 0) metadata.bypassedRefs = liveRefs
-  }
-  await c.var.audit.record({
-    action: 'purge',
-    outcome: 'success',
-    scope: { kind: handle.scopeKind, name },
-    metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
-  })
   // Item is gone — scanner clears any cached issues for this path.
   notifyScanner(scanner, handle, name)
 
