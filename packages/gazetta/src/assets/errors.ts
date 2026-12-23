@@ -196,6 +196,33 @@ export class AssetAnimationMismatchError extends AssetValidationError {
   }
 }
 
+/**
+ * The new default file is animated and some of the asset's language or
+ * theme versions aren't, or the other way round: the same mix as above,
+ * reached by replacing the default instead of uploading a version.
+ */
+export class AssetVersionsAnimationMismatchError extends AssetValidationError {
+  readonly code = 'ASSET_ANIMATION_MISMATCH' as const
+  constructor(
+    public readonly assetName: string,
+    /** The versions that differ from the file, e.g. `fr` or `fr.dark`. */
+    public readonly versions: readonly string[],
+    public readonly uploadAnimated: boolean,
+  ) {
+    super(
+      `"${assetName}" has ${uploadAnimated ? 'still' : 'animated'} versions (${versions.join(', ')}), but the uploaded file is ${describeMotion(uploadAnimated)}. Upload ${describeMotion(!uploadAnimated)}, or remove those versions first.`,
+    )
+  }
+
+  override toResponseBody(): AssetErrorResponseBody {
+    return {
+      ...super.toResponseBody(),
+      versions: this.versions,
+      uploadAnimated: this.uploadAnimated,
+    }
+  }
+}
+
 function describeMotion(animated: boolean): string {
   return animated ? 'an animated image' : 'a still image'
 }

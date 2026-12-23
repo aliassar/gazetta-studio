@@ -359,7 +359,8 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
    * POST /api/assets/:name/replace-file — put a new file of the same kind
    * into this asset (design-media.md M3). Alt, focal point, language and
    * theme versions and every use are kept; no page or fragment changes.
-   * One history revision covers the replace.
+   * An animated file is refused (400) when a version is a still, and the
+   * other way round. One history revision covers the replace.
    */
   const replaceFileRoute = createRoute({
     method: 'post',
@@ -380,6 +381,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
           'ASSET_PATH_TRAVERSAL',
           'ASSET_SIZE_EXCEEDED',
           'ASSET_MIME_MISMATCH',
+          'ASSET_ANIMATION_MISMATCH',
           'ASSET_PREPROCESS_FAILED',
           'ASSET_VARIANT_GENERATION_FAILED',
         ],

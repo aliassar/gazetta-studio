@@ -8,7 +8,12 @@ import { replaceAssetBytes } from '../src/assets/replace-bytes.js'
 import { ingestAsset } from '../src/assets/ingest.js'
 import { ingestLocaleBytes } from '../src/assets/ingest-locale.js'
 import { readManifest } from '../src/assets/manifest.js'
-import { AssetKindMismatchError, AssetManifestNotFoundError, AssetStorageError } from '../src/assets/errors.js'
+import {
+  AssetKindMismatchError,
+  AssetManifestNotFoundError,
+  AssetStorageError,
+  AssetVersionsAnimationMismatchError,
+} from '../src/assets/errors.js'
 import { buildSelector } from '../src/schema/dimensions.js'
 import { createContentRoot } from '../src/content-root.js'
 import { createHistoryProvider } from '../src/history-provider.js'
@@ -22,6 +27,18 @@ const ROOT = 'assets'
 async function jpeg(width: number, height: number, r = 0): Promise<Uint8Array> {
   const buf = await sharp({ create: { width, height, channels: 3, background: { r, g: 10, b: 10 } } })
     .jpeg()
+    .toBuffer()
+  return new Uint8Array(buf)
+}
+
+/** Two frames, sniffed and analyzed as an animated image. */
+async function animatedGif(r = 0): Promise<Uint8Array> {
+  const frame = (red: number) =>
+    sharp({ create: { width: 8, height: 8, channels: 3, background: { r: red, g: 10, b: 10 } } })
+      .png()
+      .toBuffer()
+  const buf = await sharp([await frame(r), await frame(255)], { join: { animated: true } })
+    .gif()
     .toBuffer()
   return new Uint8Array(buf)
 }
@@ -186,6 +203,74 @@ describe('replaceAssetBytes', () => {
     expect(err).toBeInstanceOf(AssetKindMismatchError)
     expect(err).toMatchObject({ oldMimeCategory: 'image', newMimeCategory: 'audio' })
     expect(storage.dump()).toEqual(snapshot)
+  })
+
+  describe('animated and still versions (#2068)', () => {
+    async function addVersion(storage: MemoryStorage, bytes: Uint8Array, selector = buildSelector({ locale: 'fr' })) {
+      await ingestLocaleBytes({ storage, assetsRoot: ROOT, assetName: 'hero', selector, bytes: stream(bytes) })
+    }
+
+    async function seedAnimatedHero(storage: MemoryStorage) {
+      await ingestAsset({
+        storage,
+        assetsRoot: ROOT,
+        bytes: stream(await animatedGif()),
+        requestedName: 'hero',
+        alt: null,
+        uploadedBy: '',
+      })
+    }
+
+    it('refuses an animated file when a language version is a still, and changes nothing', async () => {
+      const storage = memoryStorage()
+      const history = createHistoryProvider({ storage })
+      await seedHero(storage)
+      await addVersion(storage, await jpeg(450, 300, 90))
+      const snapshot = new Map(storage.dump())
+
+      const err = await replace(storage, await animatedGif(), {
+        history,
+        contentRoot: createContentRoot(storage, ''),
+      }).catch(e => e)
+
+      expect(err).toBeInstanceOf(AssetVersionsAnimationMismatchError)
+      expect(err).toMatchObject({ httpStatus: 400, versions: ['fr'], uploadAnimated: true })
+      expect(storage.dump()).toEqual(snapshot)
+    })
+
+    it('refuses a still file when versions are animated, and names each of them', async () => {
+      const storage = memoryStorage()
+      await seedAnimatedHero(storage)
+      await addVersion(storage, await animatedGif())
+      await addVersion(storage, await animatedGif(), buildSelector({ locale: 'ar', theme: 'dark' }))
+      const snapshot = new Map(storage.dump())
+
+      const err = await replace(storage, await jpeg(500, 300)).catch(e => e)
+
+      expect(err).toBeInstanceOf(AssetVersionsAnimationMismatchError)
+      expect(err).toMatchObject({ versions: ['ar.dark', 'fr'], uploadAnimated: false })
+      expect(storage.dump()).toEqual(snapshot)
+    })
+
+    it('replaces an animated file with another when the versions are animated too', async () => {
+      const storage = memoryStorage()
+      await seedAnimatedHero(storage)
+      await addVersion(storage, await animatedGif())
+
+      const { manifest } = await replace(storage, await animatedGif(100))
+
+      expect(manifest.animated).toBe(true)
+    })
+
+    it('ignores a language that only has its own alt text', async () => {
+      const storage = memoryStorage()
+      await seedHero(storage)
+      storage.seed({ [`${ROOT}/hero.asset.fr.json`]: JSON.stringify({ version: 1, name: 'hero', alt: 'Coucher' }) })
+
+      const { manifest } = await replace(storage, await animatedGif())
+
+      expect(manifest.animated).toBe(true)
+    })
   })
 
   it('throws AssetManifestNotFoundError for a missing asset', async () => {

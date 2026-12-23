@@ -61,6 +61,8 @@ export interface OverrideSlice {
   readonly variants: readonly string[]
   /** First-frame poster of this override's bytes, when its manifest names one. */
   readonly poster?: string
+  /** True when this override's own bytes are animated. */
+  readonly animated?: boolean
 }
 
 /**
@@ -205,7 +207,13 @@ function buildOverrideSlice(
   selector: Selector,
   localeManifest:
     | LocaleOverrideManifest
-    | { hash?: string; mime?: string; variants?: readonly { path: string }[]; poster?: string | null },
+    | {
+        hash?: string
+        mime?: string
+        variants?: readonly { path: string }[]
+        poster?: string | null
+        animated?: boolean
+      },
 ): OverrideSlice {
   const manifestRel = manifestPath(defaultManifest.name, selector)
   const manifestAbs = `${assetsRoot}/${manifestRel}`
@@ -235,12 +243,14 @@ function buildOverrideSlice(
   // ingested). No recomputation — single source of truth on the disk.
   const variantAbs = (localeManifest.variants ?? []).map(v => `${assetsRoot}/${v.path}`)
   const poster = 'poster' in localeManifest ? localeManifest.poster : undefined
+  const animated = 'animated' in localeManifest && localeManifest.animated === true
   return {
     selector,
     manifest: manifestAbs,
     bytes: bytesAbs,
     variants: variantAbs,
     ...(typeof poster === 'string' ? { poster: `${assetsRoot}/${poster}` } : {}),
+    ...(animated ? { animated } : {}),
   }
 }
 
