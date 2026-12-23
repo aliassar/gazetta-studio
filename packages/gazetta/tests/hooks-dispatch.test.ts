@@ -382,7 +382,7 @@ describe('Cut 2 — upload dispatch', () => {
     r.register('afterUpload', cdnWarmer, { name: 'cdn-warmer' })
     r.register('afterUpload', thumbGen, { name: 'thumb-gen' })
     const asset: UploadHookAsset = { name: 'hero', mime: 'image/jpeg', size: 100 }
-    const result: UploadHookResult = { asset, hash: 'a3b2c1d4' }
+    const result: UploadHookResult = { asset, hash: 'a3b2c1d4', path: 'assets/hero-a3b2c1d4.jpg' }
     const logger = makeLogger()
     await dispatchAfterUpload(r, asset, result, makeCtx(logger))
     expect(fired).toEqual(['cdn-warmer', 'thumb-gen'])

@@ -204,7 +204,7 @@ describe('Cut 1 — payload types', () => {
     const asset: UploadHookAsset = { name: 'hero', mime: 'image/jpeg', size: 1024 }
     const bytes = new Uint8Array([1, 2, 3])
     const payload: UploadHookPayload = { asset, bytes }
-    const result: UploadHookResult = { asset, hash: 'a3b2c1d4' }
+    const result: UploadHookResult = { asset, hash: 'a3b2c1d4', path: 'assets/hero-a3b2c1d4.jpg' }
     expect(payload.asset.name).toBe('hero')
     expect(result.hash).toBe('a3b2c1d4')
   })

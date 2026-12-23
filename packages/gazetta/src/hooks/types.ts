@@ -278,10 +278,12 @@ export interface UploadHookPayload {
   readonly bytes: Uint8Array
 }
 
-/** Result visible to `afterUpload` hooks. */
+/** Result visible to `afterUpload` hooks: the asset as stored. */
 export interface UploadHookResult {
   readonly asset: UploadHookAsset
   readonly hash: string
+  /** Storage path of the stored file, e.g. `assets/hero-ab12cd34.png`. */
+  readonly path: string
 }
 
 /**

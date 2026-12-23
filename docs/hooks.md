@@ -61,7 +61,7 @@ A handler that runs past its timeout counts as a throw. Every firing, failed or 
 
 The admin checks `admin.hooks` when it starts and refuses to start on a malformed entry, naming the contribution and the field: a phase not in this list (a misspelled `beforeSaves`), a missing `hooks` array, a `handler` that isn't a function, an empty `source`, or a factory listed without being called (`autoSlugify` instead of `autoSlugify()`). Registering a review phase that doesn't fire yet logs a warning.
 
-`beforeSave` runs after save validation, so references a hook adds to the manifest aren't checked at save. `beforeUpload` gets the bytes before SVG sanitization, so what it returns is still sanitized. On **Replace file** the asset keeps its name, so a rename in `beforeUpload` is ignored there.
+`beforeSave` runs after save validation, so references a hook adds to the manifest aren't checked at save. `beforeUpload` gets the bytes before SVG sanitization, so what it returns is still sanitized. Its asset carries the MIME type the browser sent and the size of the uploaded bytes, with no dimensions. `afterUpload` gets the asset as stored: the MIME type read from the bytes, the stored size, width and height for images, and the alt text; its result adds the content hash and `path`, the stored file's location in target storage (`assets/hero-ab12cd34.png`). On **Replace file** the asset keeps its name, so a rename in `beforeUpload` is ignored there.
 
 ### Publishing to several destinations
 

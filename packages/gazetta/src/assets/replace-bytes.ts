@@ -58,6 +58,8 @@ export interface ReplaceAssetBytesInput {
 
 export interface ReplaceAssetBytesResult {
   manifest: AssetManifest
+  /** Storage path of the stored file. */
+  bytesPath: string
   /** Page and fragment references to the asset that carry their own alt. */
   perUseAltCount: number
 }
@@ -145,7 +147,7 @@ export async function replaceAssetBytes(input: ReplaceAssetBytesInput): Promise<
   // is an orphan for GC, not a broken asset, so the replace stands.
   await rollback(input.storage, oldPaths)
 
-  return { manifest: updated, perUseAltCount }
+  return { manifest: updated, bytesPath: `${root}/${processed.primary.path}`, perUseAltCount }
 }
 
 /**
