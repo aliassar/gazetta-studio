@@ -10,7 +10,7 @@ library.
 |---|---|---|
 | Schema | `z.string()` | `embeddedAsset({ accept: ['image'] })` |
 | Author UI | Plain text input | Asset library picker |
-| Stored content | `{ "image": "https://cdn.example.com/hero.jpg" }` | `{ "image": { "_asset": "hero" } }` |
+| Stored content | `{ "image": "/images/hero.jpg" }` | `{ "image": { "_asset": "hero" } }` |
 | Template receives | `string` | `ResolvedEmbeddedAsset` (`url`, `srcset`, `width`, `height`, `alt`, …) |
 | Accepted files | Anything at the URL | JPEG, PNG, GIF and SVG images (and audio); WebP and AVIF can't be uploaded yet |
 | Replace bytes | Re-upload, rename file, hunt references | **Replace file** in the asset's detail pane keeps its name, alt, focal point and uses |
@@ -116,10 +116,12 @@ references an asset that isn't in the library yet is refused.
 1. **Name the files before uploading.** An asset's name is its file
    name without the extension, lowercased, with other characters
    turned into `-` (`Hero Banner.jpg` becomes `hero-banner`), and the
-   admin can't rename an asset afterwards. Give every file a unique
+   admin has no Rename button yet. Give every file a unique
    base name: `/images/home/hero.jpg` and `/images/blog/hero.jpg` would
    both become `hero`, and uploading a file whose name already exists
-   replaces that asset's image on every page that uses it.
+   replaces that asset's image on every page that uses it (with
+   another language active, the admin asks whether to replace it or
+   add a version for that language).
 2. Open the asset library with `Cmd+L` (macOS) or `Ctrl+L` (Windows,
    Linux).
 3. Drag the files into the upload zone. Clicking it opens a file
@@ -143,7 +145,7 @@ list. Change its value from the URL string to the asset reference:
        "name": "hero",
        "template": "hero",
        "content": {
--        "image": "https://cdn.example.com/hero.jpg",
+-        "image": "/images/hero.jpg",
 +        "image": { "_asset": "hero" },
          "title": "Welcome"
        }
