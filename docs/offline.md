@@ -59,9 +59,11 @@ of a silent overwrite.
 
 Two actions:
 
-- **Show what changed** — opens a field-by-field diff. "Title: 'Mine'
-  vs 'Theirs.'" Object/array fields show "(changes inside)" without
-  diving deep — at-a-glance information so you can decide.
+- **Show what changed** — opens a diff of the page's template, route,
+  metadata, content and components. Plain values show side by side
+  ("Template: 'hero' vs 'banner'"); metadata, content and components
+  show "(changes inside)" without diving deep — at-a-glance information
+  so you can decide.
 - **Discard my changes** — drops every unsaved edit on this page (in
   this language), including edits to other components you opened
   earlier, and reloads the server's current version.

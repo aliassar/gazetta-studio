@@ -3,7 +3,9 @@
  * Field-by-field semantic diff for the conflict banner per
  * `design-offline.md` Q3.
  *
- * v1 scope: walk the union of top-level keys; for each, show:
+ * v1 scope: walk the authored top-level fields (`KNOWN_FIELDS`); the
+ * server's summary shape also carries `dir`, `name` and `locales`,
+ * which the author never edits. For each field, show:
  *
  *   - **Primitive** (string/number/bool/null): "Title: 'Mine' vs.
  *     'Theirs'" — explicit comparison
@@ -37,9 +39,7 @@ defineEmits<{
 interface DiffRow {
   key: string
   /**
-   * Label is the field name with humanization for known keys
-   * (`metadata` → "Metadata"; `route` → "Route"). Unknown keys
-   * pass through unchanged.
+   * Humanized field name (`metadata` → "Metadata").
    */
   label: string
   pending: string
@@ -74,9 +74,38 @@ function isPrimitive(v: unknown): boolean {
   return v === null || v === undefined || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
 }
 
+/** Key-order-independent form for comparison. */
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical)
+  if (v !== null && typeof v === 'object') {
+    const obj = v as Record<string, unknown>
+    return Object.fromEntries(
+      Object.keys(obj)
+        .sort()
+        .map(k => [k, canonical(obj[k])]),
+    )
+  }
+  return v
+}
+
+/** Component `id`s are assigned by the server on save, so the author's
+ *  side may lack them; they are not an edit. */
+function withoutComponentIds(components: unknown): unknown {
+  if (!Array.isArray(components)) return components
+  return components.map(c => {
+    if (c === null || typeof c !== 'object') return c
+    const { id: _id, ...rest } = c as Record<string, unknown>
+    return 'components' in rest ? { ...rest, components: withoutComponentIds(rest.components) } : rest
+  })
+}
+
+function comparable(key: string, v: unknown): string {
+  return JSON.stringify(canonical(key === 'components' ? withoutComponentIds(v) : v))
+}
+
 function rowFor(key: string): DiffRow {
-  const inPending = key in props.pending
-  const inCurrent = key in props.current
+  const inPending = props.pending[key] !== undefined
+  const inCurrent = props.current[key] !== undefined
   const p = props.pending[key]
   const c = props.current[key]
   const label = KNOWN_FIELDS[key] ?? key
@@ -96,11 +125,7 @@ function rowFor(key: string): DiffRow {
       unchanged: p === c,
     }
   }
-  // Both sides are objects/arrays — shallow comparison; if the JSON
-  // canonicalizes the same, treat as unchanged.
-  const pJson = JSON.stringify(p)
-  const cJson = JSON.stringify(c)
-  if (pJson === cJson) {
+  if (comparable(key, p) === comparable(key, c)) {
     return { key, label, pending: describeValue(p), current: describeValue(c), unchanged: true }
   }
   return {
@@ -113,8 +138,10 @@ function rowFor(key: string): DiffRow {
 }
 
 const rows = computed<DiffRow[]>(() => {
-  const keys = new Set([...Object.keys(props.pending), ...Object.keys(props.current)])
-  return [...keys].map(rowFor).filter(r => !r.unchanged)
+  return Object.keys(KNOWN_FIELDS)
+    .filter(key => props.pending[key] !== undefined || props.current[key] !== undefined)
+    .map(rowFor)
+    .filter(r => !r.unchanged)
 })
 </script>
 
