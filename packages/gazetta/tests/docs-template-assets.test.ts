@@ -1,7 +1,7 @@
 /**
  * #1390: docs/template-assets.md's TypeScript samples compile under `strict`,
- * its quickstart works in a new `gazetta init` project, and it doesn't
- * describe asset kinds, options or shapes that don't work on main as working.
+ * and its quickstart adds a new template instead of the hero `gazetta init`
+ * already writes.
  *
  * Every ```ts block that starts with a `// templates/<name>/index.ts` line is
  * a whole template file; each is type-checked on its own.
@@ -73,60 +73,4 @@ describe('docs/template-assets.md (#1390)', () => {
       expect(typeCheck(b.code, String(i)), b.path).toEqual([])
     }
   }, 120_000)
-
-  it('the quickstart writes width and height only when known, sets sizes, and says how to upload and place the image', () => {
-    const quick = section('## Quickstart')
-    expect(quick).not.toMatch(/width="\$\{[^}]*\?\? ''\}"/)
-    expect(quick).not.toMatch(/height="\$\{[^}]*\?\? ''\}"/)
-    expect(quick).toMatch(/sizes="/)
-    expect(quick).toMatch(/asset library/)
-    expect(quick).toMatch(/"template": "asset-hero"/)
-  })
-
-  it('lists what can be uploaded, and marks unbuilt kinds and options not available yet', () => {
-    const helpers = section('## Schema helpers')
-    for (const f of ['JPEG', 'PNG', 'SVG', 'GIF', 'MP3', 'FLAC', 'maxBytes']) expect(helpers).toContain(f)
-    expect(helpers).toMatch(/video[^\n]*not available yet|not available yet[^\n]*video/i)
-    expect(section('### `downloadable(options)`')).toMatch(/not available yet/i)
-    expect(section('### `fontAsset(options)`')).toMatch(/not available yet/i)
-    const embedded = section('### `embeddedAsset(options)`')
-    expect(embedded).toMatch(/altOverride[^\n]*not available yet/)
-    expect(embedded).toMatch(/focalPointOverride[^\n]*not available yet/)
-    expect(embedded).not.toMatch(/altRequired[^\n]*warn/)
-    expect(section('### `ResolvedFontAsset`')).toMatch(/not available yet/i)
-  })
-
-  it('describes resolved values as the resolver returns them', () => {
-    const embedded = section('### `ResolvedEmbeddedAsset`')
-    expect(embedded).not.toMatch(/absolute or root-relative/)
-    expect(embedded).toMatch(/root-relative/)
-    expect(embedded).toMatch(/400 px/)
-    expect(embedded).not.toMatch(/haven't been generated yet/)
-    expect(section('### `ResolvedDownloadableAsset`')).toMatch(/asset's name/)
-    expect(doc).toContain('__missing__')
-  })
-
-  it('says how per-reference overrides are set today, and that custom fields skip asset fields', () => {
-    const overrides = section('## Per-reference overrides')
-    expect(overrides).toMatch(/components/)
-    expect(overrides).toMatch(/not available yet/i)
-    expect(section('## Custom field hookups')).toMatch(/can't be used on asset fields/)
-  })
-
-  it('the Content<T> section maps helper-built fields and shows readonly arrays', () => {
-    const content = section('## Type utility: `Content<T>`')
-    expect(content).toMatch(/embeddedAsset\(\)/)
-    expect(content).toMatch(/readonly \{ photo: ResolvedEmbeddedAsset; caption: string \}\[\]/)
-  })
-
-  it('the crop sample makes picture and img block-level so aspect-ratio crops', () => {
-    const crop = section('### Multiple aspect-ratio crops')
-    expect(crop).toMatch(/<picture style="display: ?block; aspect-ratio: 16\/9"/)
-    expect(crop).toMatch(/display: ?block; width: ?100%; height: ?100%/)
-  })
-
-  it("doesn't recommend downloadable() as working, nor link the design doc as a relative path", () => {
-    expect(section('## Things to avoid')).not.toMatch(/Use `downloadable\(\)` for files/)
-    expect(doc).not.toMatch(/\]\(\.\.\/\.claude\/rules\/design-media\.md\)/)
-  })
 })

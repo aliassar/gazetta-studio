@@ -81,11 +81,11 @@ Four things make this work:
 1. **`embeddedAsset({ accept: ['image'] })`** — schema helper that
    declares "this field is an asset reference; the picker should only
    show images." Authors see a picker UI with the image filter applied;
-   the page manifest stores `{ "_asset": "hero" }`.
+   the page manifest stores `{ "_asset": "my-image" }`.
 2. **`Content<typeof schema>`** — type utility that walks the Zod
    schema and swaps reference shapes for resolved shapes. The template
    sees `{ url, srcset, width, height, alt, ... }` instead of
-   `{ _asset: "hero" }`.
+   `{ "_asset": "my-image" }`.
 3. **`content.hero.url`** — at render time, the resolver has already
    read the asset manifest and constructed the URL.
 4. **`` html`…` ``** — the escaping template tag from `gazetta`. An
@@ -173,7 +173,7 @@ template invocation.
 
 ```ts
 type ResolvedEmbeddedAsset = {
-  url: string                              // root-relative (`/assets/…`)
+  url: string                              // root-relative (/assets/…) with the default sharp adapter; absolute with the cloudflare adapter (see transform-adapters.md)
   srcset: string | null                    // null for SVG, images narrower than 400 px, and animated (except with the cloudflare adapter)
   width: number | null
   height: number | null
@@ -230,7 +230,8 @@ type ResolvedFontAsset = {
 ```
 
 Templates emit one `@font-face` per variant + a `font-family` rule
-referencing `cssName`:
+referencing `cssName`. Inside a render function, after checking
+`content?.bodyFont`:
 
 ```ts
 css: content.bodyFont.variants.map(v => `
@@ -263,7 +264,7 @@ the resolver logs a warning:
 
 So templates shouldn't assume fields of another shape (such as a font's
 `variants`) are present. Site health and `gazetta validate` report the
-broken link.
+missing asset.
 
 ## Per-reference overrides
 
@@ -379,7 +380,8 @@ export default render
 
 The browser does the cropping via `object-position` driven by the
 focal point. `<picture>` is inline by default, so it needs
-`display: block` for `aspect-ratio` to apply, and the `<img>` fills it:
+`display: block` for `aspect-ratio` to apply, and the `<img>` fills it.
+Inside a render function, after checking `content?.hero`:
 
 ```ts
 html: html`
