@@ -13,7 +13,7 @@ Soft delete is **on by default**. Zero config: deleting from the admin UI archiv
 | **Rename**       | Old name archived with `aliasOf: <new>`; new name created live              | Yes, restore the old |
 | **Restore**      | Strips archive fields; item is live again at its old name                  | n/a                  |
 | **Purge**        | Permanently deletes the manifest. Blocked when refs exist.                 | No (use with care)   |
-| **Force purge**  | Admin-only `?force=true`; bypasses ref-existence check                      | No; aliases dangle   |
+| **Force purge**  | `?force=true` (needs `delete:pages`, admins by default); bypasses the check | No; aliases dangle   |
 
 ## Why archive, not hard-delete?
 
@@ -23,7 +23,7 @@ Hard-delete creates broken links: every page that referenced `@old-fragment` 500
 2. **Worker emits 301** — visitors hitting `/oldname` are redirected to `deriveRoute('newname')`. Search engines update their index automatically.
 3. **Pure soft-delete (no alias) emits 410** — wherever Gazetta answers the request (a worker, `gazetta serve`). Google treats 404 and 410 alike and drops the URL from its index either way.
 
-The mechanism is **content-addressed** at the manifest level: the `archived` field on the manifest IS the source of truth. Workers read the first 200 bytes of `pages/{name}/index.html` at request time; an HTML comment marker (`<!-- gazetta:archived alias=X -->` or `<!-- gazetta:archived gone -->`) drives the response. No publish-time aggregate manifests; per-edge granularity scales to 5,000+ pages.
+The mechanism is **content-addressed** at the manifest level: the `archived` field on the manifest IS the source of truth. Workers and `gazetta serve` read `pages/{name}/index.html` at request time and parse its first 200 bytes; an HTML comment marker (`<!-- gazetta:archived alias=X -->` or `<!-- gazetta:archived gone -->`) drives the response. No publish-time aggregate manifests; per-edge granularity scales to 5,000+ pages.
 
 ## Manifest fields
 
@@ -42,13 +42,25 @@ Archive state lives on the manifest as additive optional fields:
 }
 ```
 
-`archivedBy` is a snapshot at archive time — it doesn't auto-update if the user's role changes. `archived: false` is treated identically to `archived` absent.
+`archivedBy` is a snapshot at archive time — it doesn't auto-update if the user's role changes. Changes made with `gazetta archive` record `"unknown"`. `archived: false` is treated identically to `archived` absent.
 
 ## Operations
 
+`DELETE /api/v1/pages/:name` archives; purge (`DELETE …/purge`, or `DELETE /api/v1/pages/:name?permanent=true`) deletes permanently.
+
+| Operation | Capability |
+|---|---|
+| Archive (`POST …/archive`, `DELETE` without `?permanent`) | `archive:pages` / `archive:fragments` (held by anyone with `delete:pages` / `delete:fragments`) |
+| Restore (`POST …/unarchive`) | `edit:pages` / `edit:fragments` |
+| Change an alias (`PATCH …/alias`) | `edit:pages` / `edit:fragments` |
+| Purge (`DELETE …/purge`, `DELETE …?permanent=true`) | `delete:pages` / `delete:fragments` |
+| Rename | `edit:pages` / `edit:fragments`; with `keepAlias: false` also `archive:pages` / `archive:fragments` |
+
+Names with slashes are URL-encoded in these API paths, since each route matches one path segment: `POST /api/v1/pages/blog%2Fpost-1/archive`.
+
 ### Archive
 
-From the admin UI: select the page → **Archive** in `PageMetadataEditor` (or the editor's secondary menu for fragments). The modal asks for an optional `aliasOf` target — pick a live page/fragment to redirect to, or leave it empty for pure soft-delete.
+From the admin UI: select the page → **Archive** in the page's SEO panel. The modal asks for an optional `aliasOf` target — pick a live page to redirect to, or leave it empty for pure soft-delete. The site tree's trash button archives a page or fragment without an alias; to give a fragment an alias, use **Edit alias** on its archive banner afterwards.
 
 From the API:
 
@@ -65,9 +77,7 @@ Returns `200 { ok: true, name, archivedAt, aliasOf? }`.
 
 `aliasOf` must name a live page (or fragment, for a fragment) other than the item itself. A name that doesn't exist, is archived, or is of the other kind returns `409 ALIAS_TARGET_NOT_FOUND` and changes nothing, here, when editing an alias (`PATCH /api/{pages,fragments}/:name/alias`), and when creating a redirect with `?onConflict=replace` or `moveAside`. Archiving an archived item again with a different `aliasOf` changes its alias, as **Edit alias** does.
 
-Capability: `delete:pages` (or `delete:fragments`). Same authority as the hard-delete operation it replaces — archive removes from the live tree.
-
-**Refuse-with-live-refs (P8 save-handler check):** when archiving without `aliasOf` AND live items reference the target, the route returns `409 ARCHIVE_HAS_LIVE_REFS` with the blocking refs in the body. Author resolves by setting `aliasOf` (which keeps refs working via the alias chain) OR removing the live refs first. Admin operators can bypass with `?force=true`.
+**Refused while it's still used:** when archiving a fragment without `aliasOf` while live pages or fragments use it, the route returns `409 ARCHIVE_HAS_LIVE_REFS` with the blocking refs in the body. Resolve it by setting `aliasOf` (which keeps refs working via the alias chain) or by removing the live refs first, or bypass it with `?force=true`.
 
 ### Rename
 
@@ -84,9 +94,21 @@ Content-Type: application/json
 { "to": "welcome", "keepAlias": true }   // keepAlias defaults to true
 ```
 
-`keepAlias: false` skips step 2 — the old name is hard-deleted instead. Use only when no external links to the old URL exist; usually you want the redirect.
+`keepAlias: false` archives the old name without an alias, so it answers `410 Gone` where Gazetta serves it, instead of redirecting. Use only when no external links to the old URL exist; usually you want the redirect.
 
-Capability: `edit:pages` (or `edit:fragments`). With `keepAlias: false` the old name is taken off the site, so the rename also needs `delete:pages` (or `delete:fragments`), and, like archiving without an alias, it returns `409 ARCHIVE_HAS_LIVE_REFS` while other items still use the old name, unless `?force=true`.
+Capability: `edit:pages` (or `edit:fragments`). With `keepAlias: false` the old name is taken off the site, so the rename also needs `archive:pages` (or `archive:fragments`), and, like archiving a fragment without an alias, it returns `409 ARCHIVE_HAS_LIVE_REFS` while other items still use the old name, unless `?force=true`.
+
+Rename is available from the API and the CLI; the admin has no rename button.
+
+| Status | When |
+|---|---|
+| `200 { ok, name, fromName, flattenedAliases, localeVariants }` | Renamed (or `to` equals the old name) |
+| `400 BAD_REQUEST` | Invalid body, or a name the alias can't carry (a dot in the name) |
+| `404 NOT_FOUND` | No live item with the old name |
+| `409 NAME_COLLISION` | A live item already has the new name |
+| `409 ARCHIVED_NAME_CONFLICT` | An archive has the new name (rename takes no `?onConflict`; restore, purge or move it first) |
+| `409 ARCHIVE_HAS_LIVE_REFS` | `keepAlias: false` while other items still use the old name |
+| `500 RENAME_PARTIAL { completed, remaining }` | A storage write failed part-way; retrying the same rename is safe |
 
 The flatten cascade is what keeps long chains from accumulating. Rename A → B, then B → C, then C → D: every prior archive's `aliasOf` resolves directly to D. One redirect hop, never recursive.
 
@@ -100,12 +122,14 @@ POST /api/v1/pages/:name/unarchive
 
 Restore **always returns to draft** — even if the item was approved when archived. Auto-restoring to `approved` would let stale content ship without re-validation.
 
+Restoring a Manual Redirect is refused with `409 REDIRECT_RESTORE`: it has no content to restore. Delete it, or change where it points.
+
 ### Purge
 
 Permanently delete an archived item. Purging an item that is not archived returns `409 NOT_ARCHIVED` and writes nothing, even with `?force=true`; archive it first (the explicit `DELETE /api/v1/{kind}/:name?permanent=true` route remains the way to hard-delete a live item). Blocked when:
 
 - Other archives have `aliasOf: <target>` (alias-pointers)
-- Live pages/fragments reference `<target>` directly
+- Live pages or fragments use `<target>`, when it's a fragment (pages aren't referenced by other items)
 
 Returns `409 DELETE_BLOCKED` as `application/problem+json`, like every admin-API error, with both blockers listed:
 
@@ -115,24 +139,22 @@ Returns `409 DELETE_BLOCKED` as `application/problem+json`, like every admin-API
   "title": "Conflict",
   "status": 409,
   "code": "DELETE_BLOCKED",
-  "aliases": ["old-name-1", "old-name-2"],
-  "liveRefs": [
-    { "kind": "page", "name": "blog/post-1", "componentPath": "components.0" }
-  ]
+  "aliases": [{ "kind": "fragment", "name": "old-header" }],
+  "liveRefs": [{ "kind": "page", "name": "blog/post-1" }]
 }
 ```
 
 The admin's purge-blocked modal walks each blocker. Per row:
 
 - **Drop alias** — strip `aliasOf` from the alias-pointer (it remains as a 410 archive)
-- **Restore** — unarchive the alias-pointer (it goes back to live, redirect intact)
-- **Open ref** — navigate to the page that references this name; remove the reference; save
+- **Restore** — unarchive the alias-pointer (it goes back to live and its redirect is removed; not offered for a Manual Redirect, whose `aliases` entry carries `"redirect": true`)
+- **Open** — navigate to the item that uses this name; remove the reference; save
 
-After resolving, retry purge.
+After resolving, retry purge, or **Force delete** to purge anyway.
 
 ```
 DELETE /api/v1/pages/:name/purge
-DELETE /api/v1/pages/:name/purge?force=true   # admin only; bypasses block
+DELETE /api/v1/pages/:name/purge?force=true   # bypasses the block
 ```
 
 Force-purge audit metadata records `bypassedAliases` and `bypassedRefs` so forensics finds what broke.
@@ -144,10 +166,12 @@ Force-purge audit metadata records `bypassedAliases` and `bypassedRefs` so foren
 | **Tree filter** | Site tree top bar | "Show archived (N)" toggle; appears only when N > 0 |
 | **Archived rows** | Site tree | Greyed; alias suffix in italic; click opens read-only editor |
 | **Archive banner** | Editor pane | Shown above the editor when an archived item is selected; offers Restore / Edit alias / Delete permanently |
-| **Archive modal** | Triggered from PageMetadataEditor | Confirms archive; optional aliasOf picker; per-target capability badges (see [runtime capabilities](runtime-capabilities.md)) |
+| **Archive modal** | Triggered from a page's SEO panel, or Edit alias on the banner | Confirms archive; optional aliasOf picker; per-target capability badges (see [runtime capabilities](runtime-capabilities.md)) |
 | **Delete permanently** | Triggered from the archive banner | Confirms the purge; if other items still point at the item, the purge-blocked modal takes over |
-| **Purge-blocked modal** | Triggered when purge returns 409 | Lists alias-pointers + live refs with per-row actions |
+| **Purge-blocked modal** | Triggered when purge returns 409 | Lists alias-pointers + live refs with per-row actions, and **Force delete** |
 | **Archived-name-conflict prompt** | Triggered when creating a page whose name has an archive | Three options: Restore (default) / Replace / Move aside |
+
+Rename has no admin UI; use the API or `gazetta archive rename`.
 
 When the server refuses an archive, restore or purge (for example a role without the capability), the open dialog, or the banner for Restore, shows the reason.
 
@@ -183,14 +207,14 @@ The mechanism is the same archived-with-`aliasOf` manifest you get from rename �
 
 ### From the admin UI
 
-The SiteTree's create-affordance row gains a "+ New redirect" button alongside "+ New page" and "+ New fragment". Click it to open the **Create Redirect** dialog:
+The SiteTree's create-affordance row gains a "+ New redirect" button alongside "+ New page" and "+ New fragment". Click it to open the **New Redirect** dialog:
 
 1. **Kind** — toggle between Page and Fragment. Defaults to Page.
-2. **Redirect from** — accepts either a URL (`/old-products`) or a name (`old-products`). Both produce a manifest at `pages/old-products/page.json`. The dialog previews the resolved route below the input so you can confirm before submitting.
+2. **Redirect from** — accepts either a URL (`/old-products`) or a name (`old-products`). Both produce a manifest at `pages/old-products/page.json` (`fragments/<name>/fragment.json` for the Fragment kind). The dialog previews the resolved route below the input so you can confirm before submitting.
 3. **Redirect to** — the live page or fragment to redirect to. The input has a native autocomplete that suggests matching live items.
 4. **Create redirect** — submits; the dialog closes on success and the new archive appears in the site tree under the "Show archived" toggle.
 
-Capability gates: `edit:pages` for page redirects, `edit:fragments` for fragments. The same capability that creates and edits live content creates redirects — redirect creation adds state without destroying any (see `design-redirect-ui.md` Q8).
+Capability gates: `edit:pages` for page redirects, `edit:fragments` for fragments. The same capability that creates and edits live content creates redirects — redirect creation adds state without destroying any.
 
 ### From the API
 
@@ -201,7 +225,7 @@ Content-Type: application/json
 { "from": "old-products", "to": "products/featured" }
 ```
 
-Returns `201 { ok: true, from, to, kind: "page", route, targetRoute }` on success.
+Returns `201 { ok: true, from, to, kind: "page", route, targetRoute }` on success. For fragments, `route` and `targetRoute` are `/<name>`, though fragments have no route of their own.
 
 Same shape for fragments:
 
@@ -212,7 +236,7 @@ Content-Type: application/json
 { "from": "old-header", "to": "header" }
 ```
 
-Per Q4 of `design-redirect-ui.md`, the `from` field is normalized:
+The `from` field is normalized:
 
 - Leading slashes are stripped (`/old-products` → `old-products`)
 - `:param` is converted to `[param]` (Hono syntax → Gazetta dir naming)
@@ -230,43 +254,42 @@ Per Q4 of `design-redirect-ui.md`, the `from` field is normalized:
 
 ### Target capability gap
 
-The runtime mechanism (HTML marker → 301) requires a worker-served target. The Create Redirect dialog surfaces per-target badges when the active site has targets that can't emit redirects:
+The runtime mechanism (HTML marker → 301) requires a worker-served target. The New Redirect dialog lists the targets that can't emit redirects, under "Some targets won't emit this redirect", with every gap each target has. For a plain-static target it reads, for example:
 
-> ⚠ Some targets won't emit this redirect
-> · **github-pages** (production): plain-static target has no worker and no `_redirects` configured
-> · **s3-static** (production): plain-static target has no worker and no `_redirects` configured
+> **github-pages** (production): plain-static target has no worker and no `redirects.format` configured; archived URLs return the host's natural 404 instead of a 301 redirect, unless `gazetta serve` serves this target
 
 The operator can still submit — the manifest is identical regardless of target capability — but visitors on those targets get the host's natural 404 instead of a 301. Configure `redirects: { format: 'cloudflare' | 'netlify' | 'json' }` on the target (see [runtime capabilities](runtime-capabilities.md)) OR switch to a worker-served deployment.
 
-### Audit
+### Audit for redirects
 
-Each Manual Redirect creation emits `action: 'create-redirect'` with `metadata.aliasOf` set — distinct from the `rename` event that emits during a rename composition. Forensic queries can answer "which redirects were manually created vs. composed from rename" by filtering on the action enum (see `design-redirect-ui.md` Q7).
-
-For background and rejected alternatives (why a single endpoint vs. two, why `edit:pages` vs. `delete:pages`, why no destructive shortcut), see [`design-redirect-ui.md`](../.claude/rules/design-redirect-ui.md).
+Each Manual Redirect creation emits `action: 'create-redirect'` with `metadata.aliasOf` set — distinct from the `rename` event that emits during a rename composition. Forensic queries can answer "which redirects were manually created vs. composed from rename" by filtering on the action enum.
 
 ## CLI
 
-The `gazetta archive` subcommand lets you script archive operations against any target. Useful for cron-based retention, bulk migrations, or CI automation.
+The `gazetta archive` subcommand lets you script archive operations against an editable target (a read-only one fails with `Target "staging" is not editable`). Useful for cron-based retention, bulk migrations, or CI automation.
 
 ```
-gazetta archive list [--kind=page|fragment]                              List archived items
-gazetta archive purge <name> [--kind=...] [--force]                      Permanently delete an archive
-gazetta archive restore <name> [--kind=...]                              Unarchive
-gazetta archive rename <oldname> <newname> [--kind=...] [--no-keep-alias] [--force] Rename a live item
+gazetta archive list [--kind=page|fragment] [target] [site]
+gazetta archive purge <name> [--kind=...] [--force] [target] [site]
+gazetta archive restore <name> [--kind=...] [target] [site]
+gazetta archive rename <oldname> <newname> [--kind=...] [--no-keep-alias] [--force] [target] [site]
 ```
 
-Exit code is non-zero on failure (validation, capability, blocked purge). Output is one line per archive in `list`; one line per result in the rest. Cron-friendly.
+Names are bare (`landing`, not `pages/landing`). `--kind` takes `--kind=page` or `--kind=fragment`; another value is ignored. Exit code is non-zero on failure (validation, capability, blocked purge). `list` prints one line per archive, then a count; the other commands print one line per result. Cron-friendly.
 
 Examples:
 
 ```
-$ gazetta archive list
-page      old-landing                                2026-05-09T14:30:00Z  →welcome
-page      retired-promo                              2026-04-01T10:00:00Z  gone
-fragment  old-header                                 2026-03-15T09:00:00Z  →header
+$ gazetta archive rename about about-us
+✓ Renamed page about →about-us (alias)
 
-$ gazetta archive rename pages/landing welcome
-✓ Renamed page landing →welcome (alias)
+$ gazetta archive list
+
+   gazetta  archive list
+
+page      about                                     2026-12-24T01:02:24.492Z  →about-us
+
+1 archived item(s).
 
 $ gazetta archive purge old-landing
 ✗ Purge blocked: page old-landing (DELETE_BLOCKED)
@@ -275,7 +298,7 @@ $ gazetta archive purge old-landing
 
 ## Capability gaps and target types
 
-The 301-redirect mechanism requires a **worker-served** target (`type: 'esi'` or `type: 'dynamic'`, or `type: 'static'` with a Cloudflare Worker / `gazetta serve`). Plain-static targets (Cloudflare Pages without a worker, GitHub Pages, S3 static-website) can't emit 301/410 by themselves.
+The 301-redirect mechanism requires a **worker-served** target (`type: 'esi'` or `type: 'dynamic'`, or `type: 'static'` with a Cloudflare Worker / `gazetta serve`). Plain-static targets (Cloudflare Pages without a worker, GitHub Pages, S3 static-website) can't emit 410, and emit 301 only through host rules: Cloudflare Pages and Netlify read `_redirects`; S3 website endpoints can redirect per object or through routing rules, but Gazetta doesn't set either up.
 
 `gazetta dev` answers both itself, whatever the target's type, so you can try a redirect before you publish it.
 
@@ -308,15 +331,28 @@ For deployments that don't support `_redirects` (e.g., raw S3 static-website), a
 
 See [runtime capabilities](runtime-capabilities.md) for the per-target matrix.
 
+### Publishing archives
+
+Archive is invisible to publish — the publish flow walks all manifests including archived ones, emits the HTML marker for archived pages, and republishes the rest normally. No publish-config change required.
+
+### Targets without `redirects.format`
+
+Plain-static targets without `redirects` configured continue to work unchanged; archive operations succeed but the host's natural 404 fires for old URLs (not 301/410). Add `redirects: { format: 'cloudflare' }` (or `'netlify'`) when you want host-glue support.
+
+## What happens on targets
+
+Archive, restore, rename and purge change the source only. The live site keeps serving a page until its archive is published to the target; publish it for the old URL to redirect or answer 410. A purge on the source doesn't remove the page from targets that already have it, and publishing can't remove it yet ([#1094](https://github.com/gazetta-studio/gazetta-studio/issues/1094)).
+
+
 ## Validators
 
 | Validator | When it runs | Severity |
 |---|---|---|
-| `referenced-archived-without-alias` | save-delta + background | warn |
-| `dangling-alias` (aliasOf points at a name that doesn't exist) | save-delta + background + pre-publish | error |
-| `circular-alias` (defensive — flatten guarantees this can't happen) | background + pre-publish | error |
-| `archive-not-supported-on-target` | background | warn |
-| `aliasof-points-to-archived` | background + pre-publish | warn |
+| `referenced-archived-without-alias` | save-delta + background + pre-publish + cli | warn |
+| `dangling-alias` (aliasOf points at a name that doesn't exist) | save-delta + background + pre-publish + cli | error |
+| `circular-alias` (defensive — flatten guarantees this can't happen) | background + pre-publish + cli | error |
+| `archive-not-supported-on-target` | background + pre-publish + cli | warn |
+| `aliasOf-points-to-archived` | background + pre-publish + cli | warn |
 
 These compose with the existing validation framework — the site-health drawer shows them alongside other issues.
 
@@ -326,38 +362,19 @@ Every archive operation emits structured audit events. New action values:
 
 | Action | When |
 |---|---|
-| `archive` | Soft-delete; metadata records `aliasOf`, optional `priorReviewState` |
+| `archive` | Soft-delete; metadata records `aliasOf`, optional `priorReviewState`. Changing an alias also records `archive`, with `metadata.aliasEdited: true` and `aliasOf` or `aliasDropped: true` |
 | `unarchive` | Restore from archive |
 | `purge` | Permanent delete; metadata records `forced: true` + `bypassedAliases` / `bypassedRefs` when force-purged |
 | `rename` | Atomic composite (archive old + create new + flatten); metadata records `fromName` + `flattenedAliases` |
-| `review-withdraw` | Synthetic event emitted before `archive` when archiving an item in `pending-review` state (forward-compat with the review-workflow foundation) |
+| `review-withdraw` | Emitted before `archive` when archiving an item in `pending-review` state |
+| `create-redirect` | A Manual Redirect created (see "Audit for redirects") |
+
+Creating a page or fragment with `?onConflict` records `unarchive` (restore), `archive` (replace) or `rename` (move aside), with only `metadata.onConflict`; the moved-aside name isn't recorded.
 
 Forensic queries reconstruct full history: filter by `scope.name = 'landing'` OR `metadata.fromName = 'landing'` to see everything that ever happened to that name.
 
-## Migration
-
-### From hard-delete to soft-delete
-
-Existing `DELETE /api/v1/pages/:name` calls now archive instead of hard-deleting. **Sites running automated cleanup** that calls `DELETE` will see soft-delete behavior; the items accumulate as archives instead of disappearing.
-
-Two paths to restore the old behavior:
-
-1. **Switch to `gazetta archive purge --filter=...`** for the explicit hard-delete intent (recommended)
-2. **Append `?permanent=true`** to the `DELETE` call: `DELETE /api/v1/pages/:name?permanent=true`
-
-The `?permanent=true` route still goes through the purge gate (refuses on refs); add `&force=true` to bypass for admin-managed cleanups.
-
-### From the existing publish flow
-
-Archive is invisible to publish — the publish flow walks all manifests including archived ones, emits the HTML marker for archived pages, and republishes the rest normally. No publish-config change required.
-
-### Sites without `redirects.format`
-
-Plain-static targets without `redirects` configured continue to work unchanged; archive operations succeed but the host's natural 404 fires for old URLs (not 301/410). Add `redirects: { format: 'cloudflare' }` (or `'netlify'`) when you want host-glue support.
-
 ## Reference
 
-- **Design doc**: `.claude/rules/design-soft-delete.md` — full rationale, locked Q&A, foundational checks
-- **Implementation plan**: `.claude/rules/design-soft-delete-implementation.md` — 15-cut sequence
+- **Design doc**: [design-soft-delete.md](https://github.com/gazetta-studio/gazetta-studio/blob/main/.claude/rules/design-soft-delete.md) — full rationale and decisions
 - **Audit shape**: [audit.md](audit.md) for the broader audit log; new actions documented above
 - **Runtime capabilities**: [runtime-capabilities.md](runtime-capabilities.md) for the per-target matrix
