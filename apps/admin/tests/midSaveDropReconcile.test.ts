@@ -209,4 +209,48 @@ describe('mid-save connection-loss reconcile', () => {
     // Standard conflict flow surfaced.
     expect(useSaveConflictsStore().has(path)).toBe(true)
   })
+  it('silently succeeds when the save landed and the server added component ids (#1387)', async () => {
+    const etags = useEditorEtagsStore()
+    const path = manifestPath('page', 'home')
+    etags.set(path, 'baseline-etag')
+
+    vi.spyOn(api, 'getTemplateSchema').mockResolvedValue({
+      properties: { title: { type: 'string' } },
+    })
+    vi.spyOn(api, 'updatePage').mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.spyOn(api, 'getPageWithEtag').mockResolvedValue({
+      data: {
+        name: 'home',
+        route: '/',
+        template: 'page-default',
+        content: { title: 'My Edit' },
+        components: ['@header', { id: 'server-id-1', name: 'hero', template: 'hero', content: { title: 'Hi' } }],
+        dir: 'pages/home',
+      },
+      etag: 'post-save-etag',
+    })
+
+    const sel = useSelectionStore()
+    sel.$patch({
+      selection: {
+        type: 'page',
+        name: 'home',
+        detail: {
+          name: 'home',
+          route: '/',
+          template: 'page-default',
+          content: {},
+          components: ['@header', { name: 'hero', template: 'hero', content: { title: 'Hi' } }],
+          dir: 'pages/home',
+        },
+      },
+    })
+    const actions = useEditorActions()
+    await actions.openPageRoot()
+
+    await useEditorContentStore().target!.save({ title: 'My Edit' })
+
+    expect(useSaveConflictsStore().hasAny).toBe(false)
+    expect(etags.get(path)).toBe('post-save-etag')
+  })
 })
