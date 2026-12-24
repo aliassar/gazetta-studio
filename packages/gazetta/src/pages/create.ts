@@ -228,5 +228,6 @@ export async function createPage(input: CreatePageInput): Promise<CreatePageResu
     rebuildFragmentDeps(source.contentRoot, item, null, manifest),
   ])
   await source.cache.invalidatePrefix('pages:')
+  await audit.record({ action: 'save', outcome: 'success', scope: { kind: 'page', name }, metadata: { created: true } })
   return { ok: true, name }
 }

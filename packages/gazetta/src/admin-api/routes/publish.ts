@@ -1511,6 +1511,8 @@ export function publishRoutes(
 
     if (items.length === 0) return problem(c, 404, 'NOT_FOUND', 'No content found on target')
 
+    // A fetch is a publish into the editing target, recorded like one (#1392).
+    const fetchAudit = { items, source: body.source }
     console.log(`  Fetching ${items.length} items from "${body.source}":`)
     console.log(`    Items: ${items.join(', ')}`)
 
@@ -1520,10 +1522,12 @@ export function publishRoutes(
         includeNestedItems: true,
       })
       console.log(`    ${copiedFiles} files copied to working copy`)
+      await c.var.audit.record(publishResultEvent({ target: fetchInto ?? '', success: true }, fetchAudit))
       return c.json({ success: true, copiedFiles, items }, 200)
     } catch (err) {
       const error = (err as Error).message
       console.error(`    FAILED — ${error}`)
+      await c.var.audit.record(publishResultEvent({ target: fetchInto ?? '', success: false, error }, fetchAudit))
       return problem(c, 500, 'INTERNAL', error)
     }
   })

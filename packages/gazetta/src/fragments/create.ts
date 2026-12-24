@@ -183,5 +183,11 @@ export async function createFragment(input: CreateFragmentInput): Promise<Create
   // Fragment writes invalidate both summaries — page summaries reflect
   // resolvable fragment refs.
   await Promise.all([source.cache.invalidatePrefix('fragments:'), source.cache.invalidatePrefix('pages:')])
+  await audit.record({
+    action: 'save',
+    outcome: 'success',
+    scope: { kind: 'fragment', name },
+    metadata: { created: true },
+  })
   return { ok: true, name }
 }

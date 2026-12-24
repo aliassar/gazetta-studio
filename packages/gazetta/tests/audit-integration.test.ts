@@ -79,12 +79,13 @@ describe('Cut 5 — end-to-end audit recording', () => {
     expect(res.status).toBe(200)
 
     const events = await readAuditEvents()
-    // The PUT should have produced exactly one save / success event
-    // for this scope. POST creates don't go through the wired
-    // PUT handler so they don't appear here.
-    const matched = events.filter(
+    // The create and the PUT each record one save / success event
+    // for this scope; only the create's carries `metadata.created`.
+    const scoped = events.filter(
       e => e.action === 'save' && e.outcome === 'success' && e.scope.name === 'audit-save-test',
     )
+    expect(scoped.filter(e => e.metadata?.created === true)).toHaveLength(1)
+    const matched = scoped.filter(e => e.metadata?.created !== true)
     expect(matched).toHaveLength(1)
     expect(matched[0].actor.role).toBe('admin') // none-mode default
     expect(matched[0].actor.trustMode).toBe('none')
@@ -158,7 +159,8 @@ describe('Cut 5 — end-to-end audit recording', () => {
     const matched = events.filter(
       e => e.action === 'save' && e.scope.kind === 'fragment' && e.scope.name === 'audit-frag-test',
     )
-    expect(matched).toHaveLength(1)
+    // One for the create, one for the PUT.
+    expect(matched).toHaveLength(2)
     await rm(resolve(localTargetDir, 'fragments/audit-frag-test'), { recursive: true, force: true })
   })
 
