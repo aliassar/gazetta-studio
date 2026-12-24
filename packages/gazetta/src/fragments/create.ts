@@ -174,6 +174,12 @@ export async function createFragment(input: CreateFragmentInput): Promise<Create
   const serialized = `${JSON.stringify(manifest, null, 2)}\n`
   await recordSave(source, [{ path: source.contentRoot.relative(manifestPath), content: serialized, created: true }])
   await storage.writeFile(manifestPath, serialized)
+  await audit.record({
+    action: 'save',
+    outcome: 'success',
+    scope: { kind: 'fragment', name },
+    metadata: { created: true },
+  })
 
   const item: ItemRef = { source: 'fragment', name }
   await Promise.all([
@@ -183,11 +189,5 @@ export async function createFragment(input: CreateFragmentInput): Promise<Create
   // Fragment writes invalidate both summaries — page summaries reflect
   // resolvable fragment refs.
   await Promise.all([source.cache.invalidatePrefix('fragments:'), source.cache.invalidatePrefix('pages:')])
-  await audit.record({
-    action: 'save',
-    outcome: 'success',
-    scope: { kind: 'fragment', name },
-    metadata: { created: true },
-  })
   return { ok: true, name }
 }

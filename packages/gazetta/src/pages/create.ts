@@ -217,6 +217,7 @@ export async function createPage(input: CreatePageInput): Promise<CreatePageResu
   const serialized = `${JSON.stringify(manifest, null, 2)}\n`
   await recordSave(source, [{ path: source.contentRoot.relative(manifestPath), content: serialized, created: true }])
   await storage.writeFile(manifestPath, serialized)
+  await audit.record({ action: 'save', outcome: 'success', scope: { kind: 'page', name }, metadata: { created: true } })
 
   // Sidecar wiring — fresh manifest has empty components[] so the
   // diff against null is mostly a no-op today; wires the dep tracking
@@ -228,6 +229,5 @@ export async function createPage(input: CreatePageInput): Promise<CreatePageResu
     rebuildFragmentDeps(source.contentRoot, item, null, manifest),
   ])
   await source.cache.invalidatePrefix('pages:')
-  await audit.record({ action: 'save', outcome: 'success', scope: { kind: 'page', name }, metadata: { created: true } })
   return { ok: true, name }
 }

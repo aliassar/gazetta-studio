@@ -158,6 +158,25 @@ describe('admin writes record one audit event (#1392)', () => {
     expect(afterRemove[0]).toMatchObject({ action: 'save', outcome: 'success', metadata: { locale: 'fr' } })
   })
 
+  it('removing a language version stored with a capital code records that code', async () => {
+    const { app, storage } = build()
+    await upload(app, 'hero')
+    await app.request('/api/v1/assets/hero/locale-bytes?locale=fr', { method: 'POST', body: fileForm(await jpeg(200)) })
+    // What the route wrote before it lowercased the code.
+    for (const [path, bytes] of storage.dump()) {
+      if (path.startsWith('assets/') && /\.fr\./.test(path)) {
+        storage.seedBytes({ [path.replace(/\.fr\./, '.FR.')]: bytes })
+        await storage.rm(path)
+      }
+    }
+    const before = await eventsFor(storage, 'asset', 'hero')
+    const res = await app.request('/api/v1/assets/hero/locale-bytes?locale=FR', { method: 'DELETE' })
+    expect(res.status).toBe(204)
+    const recorded = added(before, await eventsFor(storage, 'asset', 'hero'))
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]).toMatchObject({ action: 'save', outcome: 'success', metadata: { locale: 'FR' } })
+  })
+
   it("replacing an asset's file records one save", async () => {
     const { app, storage } = build()
     await upload(app, 'hero')
@@ -228,6 +247,29 @@ describe('admin writes record one audit event (#1392)', () => {
       outcome: 'success',
       scope: { kind: 'site', name: 'local' },
       metadata: { source: 'remote', target: 'local', items: ['pages/home'] },
+    })
+  })
+
+  it('a fetch whose copy fails records a write-failed publish', async () => {
+    const { app, storage, remote } = build()
+    remote.seed({ 'pages/home/page.json': JSON.stringify({ template: 'page-default', components: [] }) })
+    const read = remote.readFile.bind(remote)
+    remote.readFile = async (path: string) => {
+      if (path.startsWith('pages/')) throw new Error('read failed')
+      return read(path)
+    }
+    const res = await app.request('/api/v1/fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'remote' }),
+    })
+    expect(res.status).toBe(500)
+    const recorded = (await events(storage)).filter(e => e.action === 'publish')
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]).toMatchObject({
+      outcome: 'write-failed',
+      scope: { kind: 'site', name: 'local' },
+      metadata: { source: 'remote', failedItems: [{ item: 'pages/home' }] },
     })
   })
 })

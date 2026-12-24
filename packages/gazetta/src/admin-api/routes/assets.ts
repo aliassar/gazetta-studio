@@ -904,6 +904,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         author: '',
       })
     try {
+      let removed = selector
       try {
         await remove(selector)
       } catch (err) {
@@ -916,8 +917,9 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         const asTyped = buildSelector({ locale: typed, ...(query.theme !== undefined ? { theme: query.theme } : {}) })
         if (asTyped === null) throw err
         await remove(asTyped)
+        removed = asTyped
       }
-      await recordAssetWrite(c.var.audit, 'save', name, selectorMetadata(selector))
+      await recordAssetWrite(c.var.audit, 'save', name, selectorMetadata(removed))
       notifyScanner(name)
       return c.body(null, 204)
     } catch (err) {
