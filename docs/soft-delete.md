@@ -50,7 +50,8 @@ Archive state lives on the manifest as additive optional fields:
 
 | Operation | Capability |
 |---|---|
-| Archive (`POST …/archive`, `DELETE` without `?permanent`) | `archive:pages` / `archive:fragments` (held by anyone with `delete:pages` / `delete:fragments`) |
+| Archive (`POST …/archive`) | `archive:pages` / `archive:fragments` (held by anyone with `delete:pages` / `delete:fragments`) |
+| Archive (`DELETE` without `?permanent`) | `delete:pages` / `delete:fragments` |
 | Restore (`POST …/unarchive`) | `edit:pages` / `edit:fragments` |
 | Change an alias (`PATCH …/alias`) | `edit:pages` / `edit:fragments` |
 | Purge (`DELETE …/purge`, `DELETE …?permanent=true`) | `delete:pages` / `delete:fragments` |
@@ -96,7 +97,7 @@ Content-Type: application/json
 
 `keepAlias: false` archives the old name without an alias, so it answers `410 Gone` where Gazetta serves it, instead of redirecting. Use only when no external links to the old URL exist; usually you want the redirect.
 
-Capability: `edit:pages` (or `edit:fragments`). With `keepAlias: false` the old name is taken off the site, so the rename also needs `archive:pages` (or `archive:fragments`), and, like archiving a fragment without an alias, it returns `409 ARCHIVE_HAS_LIVE_REFS` while other items still use the old name, unless `?force=true`.
+Capability: `edit:pages` (or `edit:fragments`). With `keepAlias: false` the old name is taken off the site, so the rename also needs `archive:pages` (or `archive:fragments`), and, like archiving a fragment without an alias, renaming a fragment that other items still use returns `409 ARCHIVE_HAS_LIVE_REFS`, unless `?force=true`.
 
 Rename is available from the API and the CLI; the admin has no rename button.
 
@@ -104,11 +105,13 @@ Rename is available from the API and the CLI; the admin has no rename button.
 |---|---|
 | `200 { ok, name, fromName, flattenedAliases, localeVariants }` | Renamed (or `to` equals the old name) |
 | `400 BAD_REQUEST` | Invalid body, or a name the alias can't carry (a dot in the name) |
-| `404 NOT_FOUND` | No live item with the old name |
+| `404 NOT_FOUND` | No page or fragment with the old name |
 | `409 NAME_COLLISION` | A live item already has the new name |
 | `409 ARCHIVED_NAME_CONFLICT` | An archive has the new name (rename takes no `?onConflict`; restore, purge or move it first) |
-| `409 ARCHIVE_HAS_LIVE_REFS` | `keepAlias: false` while other items still use the old name |
-| `500 RENAME_PARTIAL { completed, remaining }` | A storage write failed part-way; retrying the same rename is safe |
+| `409 ARCHIVE_HAS_LIVE_REFS` | `keepAlias: false` on a fragment that other items still use |
+| `500 RENAME_PARTIAL { completed, remaining, detail }` | A storage write failed part-way; the body lists the steps done and left. Retrying returns `409 NAME_COLLISION` once the new name exists. |
+
+`401`, `403` (`FORBIDDEN`, `TARGET_NOT_EDITABLE`) and `415` as for every admin-API route.
 
 The flatten cascade is what keeps long chains from accumulating. Rename A → B, then B → C, then C → D: every prior archive's `aliasOf` resolves directly to D. One redirect hop, never recursive.
 
@@ -258,7 +261,7 @@ The runtime mechanism (HTML marker → 301) requires a worker-served target. The
 
 > **github-pages** (production): plain-static target has no worker and no `redirects.format` configured; archived URLs return the host's natural 404 instead of a 301 redirect, unless `gazetta serve` serves this target
 
-The operator can still submit — the manifest is identical regardless of target capability — but visitors on those targets get the host's natural 404 instead of a 301. Configure `redirects: { format: 'cloudflare' | 'netlify' | 'json' }` on the target (see [runtime capabilities](runtime-capabilities.md)) OR switch to a worker-served deployment.
+The operator can still submit — the manifest is identical regardless of target capability — but visitors on those targets get the host's natural 404 instead of a 301. Until [#1152](https://github.com/gazetta-studio/gazetta-studio/issues/1152) ships, they get a blank marker page instead. Configure `redirects: { format: 'cloudflare' | 'netlify' | 'json' }` on the target (see [runtime capabilities](runtime-capabilities.md)) OR switch to a worker-served deployment.
 
 ### Audit for redirects
 
@@ -275,9 +278,9 @@ gazetta archive restore <name> [--kind=...] [target] [site]
 gazetta archive rename <oldname> <newname> [--kind=...] [--no-keep-alias] [--force] [target] [site]
 ```
 
-Names are bare (`landing`, not `pages/landing`). `--kind` takes `--kind=page` or `--kind=fragment`; another value is ignored. Exit code is non-zero on failure (validation, capability, blocked purge). `list` prints one line per archive, then a count; the other commands print one line per result. Cron-friendly.
+Names are bare (`landing`, not `pages/landing`). Names with slashes (`blog/post-1`) don't work in the CLI yet. `--kind` takes `--kind=page` or `--kind=fragment`; another value is ignored. Exit code is non-zero on failure (validation, capability, blocked purge). `list` prints one line per archive, then a count; the other commands print one line per result. Cron-friendly.
 
-Examples:
+Examples (the purge is illustrative; the starter has no `old-landing`):
 
 ```
 $ gazetta archive rename about about-us
@@ -292,8 +295,8 @@ page      about                                     2026-12-24T01:02:24.492Z  �
 1 archived item(s).
 
 $ gazetta archive purge old-landing
-✗ Purge blocked: page old-landing (DELETE_BLOCKED)
-  1 archive(s) alias here. Resolve via admin UI or pass --force.
+  ✗ Purge blocked: page old-landing (DELETE_BLOCKED)
+  ✗   1 archive(s) alias here. Resolve via admin UI or pass --force.
 ```
 
 ## Capability gaps and target types
@@ -322,12 +325,12 @@ export default defineSite({
 
 The `_redirects` file is regenerated each publish from walked archived manifests.
 
-For deployments that don't support `_redirects` (e.g., raw S3 static-website), archive operations still work — the manifest is updated and the item disappears from the live tree — but visitors hitting the old URL get the host's natural 404 instead of a 301 redirect or 410 Gone. This **capability gap** is surfaced at four points so operators see it before it bites:
+For deployments that don't support `_redirects` (e.g., raw S3 static-website), archive operations still work — the manifest is updated and the item disappears from the live tree — but visitors hitting the old URL get the host's natural 404 instead of a 301 redirect or 410 Gone (until [#1152](https://github.com/gazetta-studio/gazetta-studio/issues/1152) ships, a blank marker page). This **capability gap** is surfaced at four points so operators see it before it bites:
 
 1. **Boot config validate** — once the site has archived pages, a warning when a target's runtime can't serve redirects (at boot in `gazetta dev`, on the first site-loading request in `gazetta admin`; a site with nothing archived gets none)
 2. **Author-time modal** — the archive modal shows per-target capability badges
 3. **Background scanner** — `archive-not-supported-on-target` validator surfaces in the site-health drawer
-4. **Pre-publish gate** — listed alongside other publish-time issues
+4. **Pre-publish gate** — listed alongside other publish-time issues. The validator reports nothing there yet ([#1302](https://github.com/gazetta-studio/gazetta-studio/issues/1302))
 
 See [runtime capabilities](runtime-capabilities.md) for the per-target matrix.
 
@@ -337,7 +340,7 @@ Archive is invisible to publish — the publish flow walks all manifests includi
 
 ### Targets without `redirects.format`
 
-Plain-static targets without `redirects` configured continue to work unchanged; archive operations succeed but the host's natural 404 fires for old URLs (not 301/410). Add `redirects: { format: 'cloudflare' }` (or `'netlify'`) when you want host-glue support.
+Plain-static targets without `redirects` configured continue to work unchanged; archive operations succeed but the host's natural 404 fires for old URLs (not 301/410); until [#1152](https://github.com/gazetta-studio/gazetta-studio/issues/1152) ships, they serve a blank marker page. Add `redirects: { format: 'cloudflare' }` (or `'netlify'`) when you want host-glue support.
 
 ## What happens on targets
 
@@ -353,6 +356,8 @@ Archive, restore, rename and purge change the source only. The live site keeps s
 | `circular-alias` (defensive — flatten guarantees this can't happen) | background + pre-publish + cli | error |
 | `archive-not-supported-on-target` | background + pre-publish + cli | warn |
 | `aliasOf-points-to-archived` | background + pre-publish + cli | warn |
+
+At pre-publish they report nothing yet ([#1302](https://github.com/gazetta-studio/gazetta-studio/issues/1302)).
 
 These compose with the existing validation framework — the site-health drawer shows them alongside other issues.
 
