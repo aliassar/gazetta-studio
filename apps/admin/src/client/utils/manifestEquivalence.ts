@@ -1,15 +1,16 @@
 const SAVE_FIELDS = ['template', 'content', 'components', 'metadata', 'route'] as const
 
 /**
- * Whether the server's manifest already holds what a write sent. Only the
- * fields present in `pending` are compared: a structural or metadata write
- * carries just `components` or `metadata`. Component `id`s are ignored,
- * since the server assigns them on save.
+ * Whether the server's manifest already holds what a write sent. `sent` is
+ * the write's request body, and only the fields it carries are compared: a
+ * content write sends `content`, a structural write `components`, a
+ * metadata write `metadata`. Component `id`s are ignored, since the server
+ * assigns them on save.
  */
-export function manifestsEquivalent(current: Record<string, unknown>, pending: Record<string, unknown>): boolean {
+export function manifestsEquivalent(current: Record<string, unknown>, sent: Record<string, unknown>): boolean {
   for (const field of SAVE_FIELDS) {
-    if (!(field in pending)) continue
-    if (canonical(current[field], field) !== canonical(pending[field], field)) return false
+    if (!(field in sent)) continue
+    if (canonical(current[field], field) !== canonical(sent[field], field)) return false
   }
   return true
 }

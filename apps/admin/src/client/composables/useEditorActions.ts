@@ -280,7 +280,7 @@ export function useEditorActions() {
       // and don't go through reconcile (a 5xx isn't ambiguous in
       // the same way; the server told us it failed).
       if (err instanceof TypeError) {
-        await reconcileMidSaveDrop(kind, name, locale, pendingForConflict, path, ifMatch)
+        await reconcileMidSaveDrop(kind, name, locale, payload, pendingForConflict, path, ifMatch)
         return
       }
       throw err
@@ -296,6 +296,8 @@ export function useEditorActions() {
     kind: 'page' | 'fragment',
     name: string,
     locale: string | undefined,
+    /** The body the PUT sent: what the server holds if the save landed. */
+    payload: Record<string, unknown>,
     pendingForConflict: Record<string, unknown>,
     path: string,
     ifMatch: string | undefined,
@@ -315,10 +317,11 @@ export function useEditorActions() {
       throw getErr
     }
 
-    // Compare server's current to the manifest the author tried to
-    // save. Equal = case (a); the save actually landed before the
-    // connection dropped.
-    if (manifestsEquivalent(current, pendingForConflict)) {
+    // Compare the server's current to the fields the PUT sent, not to
+    // pendingForConflict: that is built from the page as loaded, so its
+    // other fields can be stale after earlier writes in the same Save.
+    // Equal = case (a); the save landed before the connection dropped.
+    if (manifestsEquivalent(current, payload)) {
       if (currentEtag) {
         etags.set(path, currentEtag)
         if (ifMatch) rebaseDrafts(kind, name, locale, ifMatch, currentEtag)
