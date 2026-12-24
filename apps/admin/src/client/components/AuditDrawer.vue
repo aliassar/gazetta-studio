@@ -88,7 +88,11 @@ const SCOPE_KIND_OPTIONS: { value: AuditScopeKind; label: string }[] = [
   { value: 'site', label: 'Site' },
 ]
 
+// Only the newest query may change what's shown: queries can answer out of order.
+let latestLoad = 0
+
 async function load() {
+  const thisLoad = ++latestLoad
   loading.value = true
   error.value = null
   const filter: AuditQueryFilter = {}
@@ -98,14 +102,16 @@ async function load() {
   if (filterActor.value.trim()) filter.actor = filterActor.value.trim()
   try {
     const res = await auditApi.queryAudit(filter)
+    if (thisLoad !== latestLoad) return
     events.value = res.events
     externalSinks.value = res.externalSinks
   } catch (err) {
+    if (thisLoad !== latestLoad) return
     error.value = (err as Error).message
     events.value = []
     externalSinks.value = []
   } finally {
-    loading.value = false
+    if (thisLoad === latestLoad) loading.value = false
   }
 }
 

@@ -224,6 +224,87 @@ describe('AuditDrawer', () => {
     })
   })
 
+  describe('queries answered out of order (#2007)', () => {
+    /** An API whose queries stay open until the test answers them, by position. */
+    function heldAuditApi() {
+      const queries: { filter: AuditQueryFilter; answer: (name: string) => void; fail: (err: Error) => void }[] = []
+      const api: AuditApi = {
+        queryAudit: (filter = {}) =>
+          new Promise((resolve, reject) => {
+            queries.push({
+              filter,
+              answer: name => resolve({ events: [makeEvent({ scope: { kind: 'page', name } })], externalSinks: [] }),
+              fail: reject,
+            })
+          }),
+      }
+      return { api, queries }
+    }
+
+    const shownScopes = () => qa('.event .scope').map(el => el.textContent)
+
+    /** Opens the drawer and picks a filter while the first query is still running. */
+    async function mountWithTwoQueries() {
+      const { api, queries } = heldAuditApi()
+      const w = mountDrawer(api)
+      await flushPromises()
+      ;(w.vm as unknown as { filterAction: string | null }).filterAction = 'publish'
+      await flushPromises()
+      expect(queries.map(q => q.filter)).toEqual([{}, { action: 'publish' }])
+      return { w, queries }
+    }
+
+    it("keeps the selected filter's events when an earlier query answers last", async () => {
+      const { queries } = await mountWithTwoQueries()
+      queries[1].answer('published')
+      await flushPromises()
+      queries[0].answer('unfiltered')
+      await flushPromises()
+      expect(shownScopes()).toEqual(['page/published'])
+    })
+
+    it("keeps the selected filter's events when an earlier query fails last", async () => {
+      const { queries } = await mountWithTwoQueries()
+      queries[1].answer('published')
+      await flushPromises()
+      queries[0].fail(new Error('timed out'))
+      await flushPromises()
+      expect(q('audit-error')).toBeNull()
+      expect(shownScopes()).toEqual(['page/published'])
+    })
+
+    it.each([
+      ['answers', (query: { answer: (name: string) => void }) => query.answer('unfiltered')],
+      ['fails', (query: { fail: (err: Error) => void }) => query.fail(new Error('timed out'))],
+    ])('stays loading when an earlier query %s first', async (_, settle) => {
+      const { queries } = await mountWithTwoQueries()
+      settle(queries[0])
+      await flushPromises()
+      expect(q('audit-loading')).not.toBeNull()
+      expect(q('audit-error')).toBeNull()
+      expect(shownScopes()).toEqual([])
+      queries[1].answer('published')
+      await flushPromises()
+      expect(q('audit-loading')).toBeNull()
+      expect(shownScopes()).toEqual(['page/published'])
+    })
+
+    it('ignores a query from before the drawer was closed and reopened', async () => {
+      const { api, queries } = heldAuditApi()
+      const w = mountDrawer(api)
+      await flushPromises()
+      await w.setProps({ visible: false })
+      await w.setProps({ visible: true })
+      await flushPromises()
+      expect(queries).toHaveLength(2)
+      queries[1].answer('newer')
+      await flushPromises()
+      queries[0].answer('older')
+      await flushPromises()
+      expect(shownScopes()).toEqual(['page/newer'])
+    })
+  })
+
   describe('error state', () => {
     it('surfaces fetch errors', async () => {
       const api: AuditApi = {
