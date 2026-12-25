@@ -109,9 +109,9 @@ version, as it would have if the tab had stayed open. If nobody did,
 Save works as usual. Edits kept by an older version of the admin,
 which didn't record the version, save over the current one.
 
-Leaving a page, switching language or switching target from the top
-bar with unsaved
-edits asks Save / Don't Save / Cancel. **Save** saves them, **Don't
+Leaving a page, switching language or switching target with unsaved
+edits asks Save / Don't Save / Cancel, also when you get there with the
+browser's Back or Forward button. **Save** saves them, **Don't
 Save** discards them, and **Cancel** keeps you where you are.
 
 Edits left behind by a reload or a closed tab belong to the page,

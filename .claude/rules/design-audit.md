@@ -695,6 +695,10 @@ How audit log composes with each of the other 12 foundational dimensions plus th
 
 Sites without `admin.audit` config use `HistoryAuditProvider` automatically. Existing history records get synthetic `actor: "unknown"` on read. No data migration.
 
+## Current code alignment
+
+In strict mode, page and fragment creates, asset writes other than upload, and fetches are recorded after the write, so a failed recording doesn't refuse them (#2084).
+
 ## Future directions
 
 - **Per-API-call recording** (reads, including read requests the identity layer or a capability check refuses). Compliance-tier; deferred until SOC 2 / HIPAA demand.

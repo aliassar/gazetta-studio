@@ -26,6 +26,7 @@ import { useEditorContentStore } from '../src/client/stores/editorContent.js'
 import { useSelectionStore } from '../src/client/stores/selection.js'
 import { useEditorEtagsStore, manifestPath } from '../src/client/stores/editorEtags.js'
 import { useSaveConflictsStore } from '../src/client/stores/saveConflicts.js'
+import { useEditorMetadataStore } from '../src/client/stores/editorMetadata.js'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -208,5 +209,104 @@ describe('mid-save connection-loss reconcile', () => {
     expect(getSpy).not.toHaveBeenCalled()
     // Standard conflict flow surfaced.
     expect(useSaveConflictsStore().has(path)).toBe(true)
+  })
+  it('silently succeeds when the save landed and the server added component ids (#1387)', async () => {
+    const etags = useEditorEtagsStore()
+    const path = manifestPath('page', 'home')
+    etags.set(path, 'baseline-etag')
+
+    vi.spyOn(api, 'getTemplateSchema').mockResolvedValue({
+      properties: { title: { type: 'string' } },
+    })
+    vi.spyOn(api, 'updatePage').mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.spyOn(api, 'getPageWithEtag').mockResolvedValue({
+      data: {
+        name: 'home',
+        route: '/',
+        template: 'page-default',
+        content: { title: 'My Edit' },
+        components: ['@header', { id: 'server-id-1', name: 'hero', template: 'hero', content: { title: 'Hi' } }],
+        dir: 'pages/home',
+      },
+      etag: 'post-save-etag',
+    })
+
+    const sel = useSelectionStore()
+    sel.$patch({
+      selection: {
+        type: 'page',
+        name: 'home',
+        detail: {
+          name: 'home',
+          route: '/',
+          template: 'page-default',
+          content: {},
+          components: ['@header', { name: 'hero', template: 'hero', content: { title: 'Hi' } }],
+          dir: 'pages/home',
+        },
+      },
+    })
+    const actions = useEditorActions()
+    await actions.openPageRoot()
+
+    await useEditorContentStore().target!.save({ title: 'My Edit' })
+
+    expect(useSaveConflictsStore().hasAny).toBe(false)
+    expect(etags.get(path)).toBe('post-save-etag')
+  })
+  it('silently succeeds when a metadata write loses its response after a component write in the same Save (#1387)', async () => {
+    const etags = useEditorEtagsStore()
+    const path = manifestPath('page', 'home')
+    etags.set(path, 'v1')
+    const hero = { name: 'hero', template: 'hero', content: { title: 'Hi' } }
+    const features = { name: 'features', template: 'features', content: {} }
+    const loaded = { title: 'Home' }
+
+    vi.spyOn(api, 'getTemplateSchema').mockResolvedValue({ properties: { title: { type: 'string' } } })
+    // The component write lands; the metadata write lands too, but its
+    // response is lost.
+    vi.spyOn(api, 'updatePage')
+      .mockResolvedValueOnce({ ok: true, etag: 'v2' } as never)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    // The server holds both changes.
+    vi.spyOn(api, 'getPageWithEtag').mockResolvedValue({
+      data: {
+        name: 'home',
+        route: '/',
+        template: 'page-default',
+        content: {},
+        components: [
+          { id: 'id-2', ...features },
+          { id: 'id-1', ...hero },
+        ],
+        metadata: { title: 'New title' },
+        dir: 'pages/home',
+      },
+      etag: 'v3',
+    })
+
+    useSelectionStore().$patch({
+      selection: {
+        type: 'page',
+        name: 'home',
+        detail: {
+          name: 'home',
+          route: '/',
+          template: 'page-default',
+          content: {},
+          components: [hero, features],
+          metadata: loaded,
+          dir: 'pages/home',
+        },
+      },
+    })
+    const actions = useEditorActions()
+    await actions.openPageRoot()
+    actions.moveComponentStructural({ kind: 'page', name: 'home' }, [hero, features], 0, 1)
+    useEditorMetadataStore().setField({ kind: 'page', name: 'home' }, loaded, 'title', 'New title')
+
+    expect(await actions.save()).toBe(true)
+    expect(useSaveConflictsStore().hasAny).toBe(false)
+    expect(etags.get(path)).toBe('v3')
   })
 })

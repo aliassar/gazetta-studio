@@ -34,6 +34,7 @@ import { loadSiteFromSource, type SourceContext, type SourceContextResolver } fr
 import { requireCapability } from '../middleware/capability.js'
 import { requireEditableTarget } from '../middleware/editable-target.js'
 import type { AuditEnv } from '../middleware/audit.js'
+import type { AuditContext } from '../../audit/index.js'
 import {
   buildHookContext,
   dispatchAfterUpload,
@@ -605,6 +606,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
           history: source.history,
           contentRoot: source.contentRoot,
         })
+        await recordAssetWrite(c.var.audit, 'save', name, locale === null ? undefined : { locale })
         // Re-summarize with override locales so the client refresh shape
         // matches GET. Single-asset case uses the same enumerator.
         notifyScanner(name)
@@ -635,6 +637,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         // own load with its `(refs-scan)` fallback (#1139).
         site: source.manifest ? await loadSiteFromSource(source) : undefined,
       })
+      await recordAssetWrite(c.var.audit, 'delete', name)
       notifyScanner(name)
       // 204 No Content — standard REST for successful delete with no body.
       return c.body(null, 204)
@@ -657,6 +660,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         history: source.history,
         contentRoot: source.contentRoot,
       })
+      await recordAssetWrite(c.var.audit, 'rename', oldName, { newName })
       notifyScanner(newName)
       return c.body(null, 204)
     } catch (err) {
@@ -677,6 +681,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         manifest: source.manifest,
         history: source.history,
       })
+      await recordAssetWrite(c.var.audit, 'delete', oldName, { replacedWith: newName })
       notifyScanner(newName)
       return c.body(null, 204)
     } catch (err) {
@@ -759,6 +764,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
           hookCtx,
         )
       }
+      await recordAssetWrite(c.var.audit, 'save', name)
       notifyScanner(name)
       return c.json(
         { manifest: await summaryOf(source.storage, result.manifest), perUseAltCount: result.perUseAltCount },
@@ -867,6 +873,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         history: source.history,
         contentRoot: source.contentRoot,
       })
+      await recordAssetWrite(c.var.audit, 'save', name, selectorMetadata(selectorOrErr))
       notifyScanner(name)
       return c.json({ manifest: result.manifest, bytesPath: result.bytesPath }, 201)
     } catch (err) {
@@ -897,6 +904,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         author: '',
       })
     try {
+      let removed = selector
       try {
         await remove(selector)
       } catch (err) {
@@ -909,7 +917,9 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         const asTyped = buildSelector({ locale: typed, ...(query.theme !== undefined ? { theme: query.theme } : {}) })
         if (asTyped === null) throw err
         await remove(asTyped)
+        removed = asTyped
       }
+      await recordAssetWrite(c.var.audit, 'save', name, selectorMetadata(removed))
       notifyScanner(name)
       return c.body(null, 204)
     } catch (err) {
@@ -986,9 +996,8 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
 
     // Strict audit mode (#1393, design-audit.md "Strict mode
     // opt-in"): record the upload event BEFORE ingest writes
-    // anything; a failed recording refuses the upload. The upload
-    // has no always-on audit event today (that is #1392's scope);
-    // this record exists only when strict mode requires it.
+    // anything; a failed recording refuses the upload. Otherwise the
+    // event is recorded once the upload succeeds.
     const strictPreRecord = c.var.audit?.strict === true
     if (strictPreRecord) {
       const preResult = await c.var.audit.record({
@@ -1032,6 +1041,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
           hookCtx,
         )
       }
+      if (!strictPreRecord) await recordAssetWrite(c.var.audit, 'save', result.manifest.name)
       notifyScanner(result.manifest.name)
       return c.json({ manifest: result.manifest, bytesPath: result.bytesPath }, 201)
     } catch (err) {
@@ -1049,6 +1059,25 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
   })
 
   return app
+}
+
+/**
+ * Records the audit event for an asset write that succeeded (#1392).
+ * `audit` is absent when the routes are mounted without the audit
+ * middleware, as the upload route's strict check already allows.
+ */
+async function recordAssetWrite(
+  audit: AuditContext | undefined,
+  action: 'save' | 'delete' | 'rename',
+  name: string,
+  metadata?: Record<string, unknown>,
+): Promise<void> {
+  await audit?.record({ action, outcome: 'success', scope: { kind: 'asset', name }, ...(metadata ? { metadata } : {}) })
+}
+
+/** The language and theme a version of an asset is for. */
+function selectorMetadata(selector: Selector): Record<string, string> {
+  return Object.fromEntries(selector)
 }
 
 /** The stored manifest's fields as upload hooks see them; null fields are left out. */

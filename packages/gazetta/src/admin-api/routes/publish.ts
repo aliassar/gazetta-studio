@@ -44,7 +44,7 @@ import { publishResultEvent, publishStartEvent, type PublishAuditBase } from '..
 import type { PublishFailedItem } from '../../publish-target.js'
 import { requestItemsOf } from '../../publish-approval-gate.js'
 import type { PublishRequestRecord } from '../../review/publish-requests.js'
-import type { AuditContext } from '../../audit/index.js'
+import type { AuditContext, RecordEventInput } from '../../audit/index.js'
 import { TargetInfoSchema } from '../schemas/targets.js'
 import { DependentsResponseSchema } from '../schemas/dependents.js'
 import { FetchResponseSchema } from '../schemas/fetch.js'
@@ -1511,6 +1511,13 @@ export function publishRoutes(
 
     if (items.length === 0) return problem(c, 404, 'NOT_FOUND', 'No content found on target')
 
+    // A fetch is a publish into the editing target, recorded like one (#1392).
+    const fetchAudit = { items, source: body.source }
+    // With no named destination, the scope carries no name rather than ''.
+    const fetchEvent = (outcome: { success: boolean; error?: string }): RecordEventInput => {
+      const ev = publishResultEvent({ target: fetchInto ?? '', ...outcome }, fetchAudit)
+      return fetchInto ? ev : { ...ev, scope: { kind: 'site' } }
+    }
     console.log(`  Fetching ${items.length} items from "${body.source}":`)
     console.log(`    Items: ${items.join(', ')}`)
 
@@ -1520,10 +1527,12 @@ export function publishRoutes(
         includeNestedItems: true,
       })
       console.log(`    ${copiedFiles} files copied to working copy`)
+      await c.var.audit.record(fetchEvent({ success: true }))
       return c.json({ success: true, copiedFiles, items }, 200)
     } catch (err) {
       const error = (err as Error).message
       console.error(`    FAILED — ${error}`)
+      await c.var.audit.record(fetchEvent({ success: false, error }))
       return problem(c, 500, 'INTERNAL', error)
     }
   })

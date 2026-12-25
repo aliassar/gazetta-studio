@@ -3,6 +3,7 @@ import { computed, toRaw } from 'vue'
 import type { DraftOverrides, ManifestKey } from 'gazetta/types'
 import { manifestKeyToString } from 'gazetta/types'
 import { useToastStore } from '../stores/toast.js'
+import { manifestsEquivalent } from '../utils/manifestEquivalence.js'
 import { usePreviewStore } from '../stores/preview.js'
 import { useSelectionStore } from '../stores/selection.js'
 import { usePublishStatusStore } from '../stores/publishStatus.js'
@@ -279,7 +280,7 @@ export function useEditorActions() {
       // and don't go through reconcile (a 5xx isn't ambiguous in
       // the same way; the server told us it failed).
       if (err instanceof TypeError) {
-        await reconcileMidSaveDrop(kind, name, locale, pendingForConflict, path, ifMatch)
+        await reconcileMidSaveDrop(kind, name, locale, payload, pendingForConflict, path, ifMatch)
         return
       }
       throw err
@@ -295,6 +296,8 @@ export function useEditorActions() {
     kind: 'page' | 'fragment',
     name: string,
     locale: string | undefined,
+    /** The body the PUT sent: what the server holds if the save landed. */
+    payload: Record<string, unknown>,
     pendingForConflict: Record<string, unknown>,
     path: string,
     ifMatch: string | undefined,
@@ -314,10 +317,11 @@ export function useEditorActions() {
       throw getErr
     }
 
-    // Compare server's current to the manifest the author tried to
-    // save. Equal = case (a); the save actually landed before the
-    // connection dropped.
-    if (manifestsEquivalent(current, pendingForConflict)) {
+    // Compare the server's current to the fields the PUT sent, not to
+    // pendingForConflict: that is built from the page as loaded, so its
+    // other fields can be stale after earlier writes in the same Save.
+    // Equal = case (a); the save landed before the connection dropped.
+    if (manifestsEquivalent(current, payload)) {
       if (currentEtag) {
         etags.set(path, currentEtag)
         if (ifMatch) rebaseDrafts(kind, name, locale, ifMatch, currentEtag)
@@ -377,41 +381,6 @@ export function useEditorActions() {
     usePersistedEditsStore().rebase(manifestPath(kind, name, locale), from, to)
     structural.rebase(fileKey, from, to)
     if (kind === 'page') metadata.rebase({ ...fileKey, kind }, from, to)
-  }
-
-  /**
-   * Compare two manifest snapshots for save-equivalence. Compares
-   * the union of save-relevant fields (template, content,
-   * components, route, metadata) via canonicalized JSON. Same shape
-   * as the server's `computeSaveEtag` canonicalization; if the
-   * server's etag would equal the etag of `pending`, they're
-   * equivalent.
-   *
-   * We could call computeSaveEtag for both sides and compare hashes;
-   * deep-equal via JSON canonicalization is cheaper for small
-   * manifests and avoids the async crypto call on the reconcile
-   * hot path.
-   */
-  function manifestsEquivalent(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
-    const fields = ['template', 'content', 'components', 'metadata', 'route'] as const
-    const pickA: Record<string, unknown> = {}
-    const pickB: Record<string, unknown> = {}
-    for (const f of fields) {
-      if (f in a) pickA[f] = a[f]
-      if (f in b) pickB[f] = b[f]
-    }
-    return JSON.stringify(pickA, sortedKeyReplacer) === JSON.stringify(pickB, sortedKeyReplacer)
-  }
-
-  function sortedKeyReplacer(_key: string, value: unknown): unknown {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const out: Record<string, unknown> = {}
-      for (const k of Object.keys(value as Record<string, unknown>).sort()) {
-        out[k] = (value as Record<string, unknown>)[k]
-      }
-      return out
-    }
-    return value
   }
 
   function buildSaveFn(namePath: string): (content: Record<string, unknown>) => Promise<void> {

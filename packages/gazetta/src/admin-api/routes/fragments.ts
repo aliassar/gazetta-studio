@@ -23,6 +23,7 @@ import {
   TargetQuerySchema,
 } from '../schemas/item-route.js'
 import { apiApp, json, problems } from '../openapi.js'
+import { buildAndCache } from '../../cache/build.js'
 import { bodyFailure, jsonBody } from '../route-input.js'
 import type { FragmentManifest } from '../../types.js'
 import { isValidLocale } from '../../locale.js'
@@ -80,19 +81,20 @@ export function fragmentRoutes(
       const cacheKey = `fragments:summary:target:${targetKey}`
       const cached = await source.cache.get<FragmentSummary[]>(cacheKey)
       if (cached) return c.json(cached, 200)
-      const site = await loadSiteFromSource(source)
-      const fragments: FragmentSummary[] = [...site.fragments.entries()].map(([name, frag]) => {
-        const localeEntry = site.fragmentLocales.get(name)
-        return {
-          name,
-          template: frag.template,
-          locales: localeEntry ? [...localeEntry.locales.keys()] : undefined,
-          // Archive surfacing per design-soft-delete.md Q7 J1.
-          ...(frag.archived === true ? { archived: true } : {}),
-          ...(frag.aliasOf ? { aliasOf: frag.aliasOf } : {}),
-        }
+      const fragments = await buildAndCache(source.cache, cacheKey, async (): Promise<FragmentSummary[]> => {
+        const site = await loadSiteFromSource(source)
+        return [...site.fragments.entries()].map(([name, frag]) => {
+          const localeEntry = site.fragmentLocales.get(name)
+          return {
+            name,
+            template: frag.template,
+            locales: localeEntry ? [...localeEntry.locales.keys()] : undefined,
+            // Archive surfacing per design-soft-delete.md Q7 J1.
+            ...(frag.archived === true ? { archived: true } : {}),
+            ...(frag.aliasOf ? { aliasOf: frag.aliasOf } : {}),
+          }
+        })
       })
-      await source.cache.set(cacheKey, fragments)
       return c.json(fragments, 200)
     } catch (err) {
       const msg = (err as Error).message

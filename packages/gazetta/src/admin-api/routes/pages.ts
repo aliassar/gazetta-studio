@@ -23,6 +23,7 @@ import {
   TargetQuerySchema,
 } from '../schemas/item-route.js'
 import { apiApp, json, problems } from '../openapi.js'
+import { buildAndCache } from '../../cache/build.js'
 import { bodyFailure, jsonBody } from '../route-input.js'
 import type { PageManifest } from '../../types.js'
 import { isValidLocale } from '../../locale.js'
@@ -105,20 +106,21 @@ export function pageRoutes(
       const cacheKey = `pages:summary:target:${targetKey}`
       const cached = await source.cache.get<PageSummary[]>(cacheKey)
       if (cached) return c.json(cached, 200)
-      const site = await loadSiteFromSource(source)
-      const pages: PageSummary[] = [...site.pages.entries()].map(([name, page]) => {
-        const localeEntry = site.pageLocales.get(name)
-        return {
-          name,
-          route: page.route,
-          template: page.template,
-          locales: localeEntry ? [...localeEntry.locales.keys()] : undefined,
-          // Archive surfacing per design-soft-delete.md Q7 J1.
-          ...(page.archived === true ? { archived: true } : {}),
-          ...(page.aliasOf ? { aliasOf: page.aliasOf } : {}),
-        }
+      const pages = await buildAndCache(source.cache, cacheKey, async (): Promise<PageSummary[]> => {
+        const site = await loadSiteFromSource(source)
+        return [...site.pages.entries()].map(([name, page]) => {
+          const localeEntry = site.pageLocales.get(name)
+          return {
+            name,
+            route: page.route,
+            template: page.template,
+            locales: localeEntry ? [...localeEntry.locales.keys()] : undefined,
+            // Archive surfacing per design-soft-delete.md Q7 J1.
+            ...(page.archived === true ? { archived: true } : {}),
+            ...(page.aliasOf ? { aliasOf: page.aliasOf } : {}),
+          }
+        })
       })
-      await source.cache.set(cacheKey, pages)
       return c.json(pages, 200)
     } catch (err) {
       const msg = (err as Error).message

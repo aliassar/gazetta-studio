@@ -45,14 +45,14 @@ Recorded actions:
 
 | Action              | When                                                           |
 | ------------------- | -------------------------------------------------------------- |
-| `save`              | A page or fragment is saved (`PUT`); a write refused for lack of an `edit:` capability; under [strict mode](#strict-mode-compliance-contexts), an asset upload |
-| `publish`           | Content is published to a target from the admin: one event per target, so a publish to staging and production records two |
+| `save`              | A page or fragment is created (`POST`, `metadata.created`) or saved (`PUT`); an asset is uploaded, its file replaced, or its alt text or a language version changed (`metadata.locale` or `metadata.theme` names the version); a write refused for lack of an `edit:` capability |
+| `publish`           | Content is published to a target from the admin: one event per target, so a publish to staging and production records two. A fetch into the editing target (`POST /api/v1/fetch`) records one, with `metadata.source` naming the target fetched from |
 | `publish-request`   | A publish to a target that requires approval creates a request instead: one event per request, with `metadata.targetName` and `metadata.requestId` |
-| `delete`            | A request refused for lack of a `delete:` capability. A successful delete records `archive` or `purge` |
+| `delete`            | An asset is deleted, or replaced with another (`metadata.replacedWith` names it); a request refused for lack of a `delete:` capability. Deleting a page or fragment records `archive` or `purge` |
 | `archive`           | A page or fragment is archived, including `DELETE /api/v1/pages/:name` and `/api/v1/fragments/:name`, and a create that replaces an archive |
 | `unarchive`         | An archived page or fragment is restored                       |
 | `purge`             | An archived page or fragment is deleted for good, including `DELETE …?permanent=true` |
-| `rename`            | A page or fragment is renamed                                  |
+| `rename`            | A page, fragment or asset is renamed (for an asset, `metadata.newName`) |
 | `create-redirect`   | A redirect is created (`metadata.aliasOf` names where it points) |
 | `restore`           | A history undo or rollback runs                                |
 | `review-submit`     | Content is submitted for review                                |
@@ -70,12 +70,7 @@ Recorded actions:
 | `elevation-end`     | An elevation is ended early, by the client or in the browser (one that runs out records nothing) |
 | `sign-in`           | A write request was refused before a route was matched (below), or the count of such refusals for an hour |
 
-Not recorded today when they succeed (a refused attempt is recorded, as `save` or `delete`, like any refused write):
-
-- Creating a page or fragment (`POST`): only later saves are
-- Uploading, replacing, renaming or deleting an asset, its language versions or its alt text (an upload is recorded only under strict mode; hooks that run still record `hook-fired`)
-- Publishing into the editing target with `POST /api/v1/fetch`
-- `gazetta publish` and other command-line commands: only the admin records events
+Not recorded today: `gazetta publish`, `gazetta undo` and the other command-line commands; only the admin records events.
 
 Recorded outcomes:
 
@@ -427,7 +422,7 @@ Under strict mode the handler records the event **before** writing:
 2. If recording fails (`failed > 0` across providers), the write is refused: the response is a typed `AUDIT_FAILED` error (HTTP 500) and nothing changes on disk.
 3. If the write itself then fails after a successful recording, a **second event** with outcome `write-failed` records the failure, so the log does not claim a change that never happened.
 
-This applies to page and fragment saves, publishes, and asset uploads. With `strict: false` (the default) none of this happens: writes proceed regardless of recording failures, matching the fail-open behaviour above.
+This applies to page and fragment saves, publishes, and asset uploads. Creating a page or fragment, the other asset writes and fetches are recorded after the write, in strict mode too. With `strict: false` (the default) none of this happens: writes proceed regardless of recording failures, matching the fail-open behaviour above.
 
 ## Reading the audit log
 
