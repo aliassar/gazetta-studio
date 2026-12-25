@@ -5,10 +5,10 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { freePort } from './_helpers/port.js'
 import { tempDir } from './_helpers/temp.js'
 
 const repoRoot = resolve(import.meta.dirname, '../../..')
@@ -38,15 +38,6 @@ function track(child: ChildProcess): { child: ChildProcess; closed: Promise<void
 async function stop({ child, closed }: { child: ChildProcess; closed: Promise<void> }): Promise<void> {
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
   await closed
-}
-
-/** A port nothing is listening on, from the OS. */
-async function freePort(): Promise<number> {
-  const server = createServer()
-  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
-  const { port } = server.address() as { port: number }
-  await new Promise<void>(done => server.close(() => done()))
-  return port
 }
 
 afterEach(async () => {

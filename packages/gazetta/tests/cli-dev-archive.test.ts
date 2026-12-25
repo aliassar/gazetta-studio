@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { devArchiveResponse } from '../src/cli/dev-archive.js'
 import type { Site } from '../src/site-loader.js'
 import type { SiteManifest } from '../src/types.js'
+import { freePort } from './_helpers/port.js'
 import { tempDir } from './_helpers/temp.js'
 
 function siteWith(pages: Record<string, object>, locales?: SiteManifest['locales']): Site {
@@ -99,7 +100,7 @@ describe('gazetta dev at archived routes', () => {
     await writePage('old-about', { template: 'page-default', components: [] }, 'page.fr.json')
     await writePage('retired', archived)
 
-    const port = 5000 + Math.floor(Math.random() * 100)
+    const port = await freePort()
     child = spawn(tsxBin, [cliPath, 'dev', '--host', '127.0.0.1', '-p', String(port)], {
       cwd: projectDir,
       env: { ...process.env, CI: 'true' },
